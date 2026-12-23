@@ -6,6 +6,7 @@ export type Mind = {
   unrest: number; // cannot rest on anything
   stillness: number; // rests on nothing in particular
   seen: number; // how much has been looked at, in all
+  visits: number;
   winters: number; // how many times it has frozen again
 };
 
@@ -23,7 +24,7 @@ const key = 'seasonal-thing';
 export const clamp = (x: number, low = 0, high = 1): number => Math.min(high, Math.max(low, x));
 
 export const remember = (): Mind => {
-  const fresh: Mind = { longing: 0.1, dread: 0.1, unrest: 0.1, stillness: 0.1, seen: 0, winters: 0 };
+  const fresh: Mind = { longing: 0.1, dread: 0.1, unrest: 0.1, stillness: 0.1, seen: 0, visits: 0, winters: 0 };
   // Storage may be switched off; then every visit is the first.
   try {
     const kept = JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<Mind>;

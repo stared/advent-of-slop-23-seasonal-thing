@@ -1,8 +1,9 @@
 import { drop, noise, program, target, type Target } from './gl';
 import { clamp, dwell, keep, remember } from './mind';
 import { CELLS, print, scene, settle, vertex } from './shader';
+import { hint } from './hint';
 import { Sound } from './sound';
-import { H, L, W, World, type Room } from './world';
+import { L, World, type Room } from './world';
 
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
@@ -38,50 +39,67 @@ const start = (gl: WebGL2RenderingContext): void => {
   const grainOf = noise(gl);
 
   const mind = remember();
-  const world = new World(mind);
+  const world = new World(mind, mind.visits === 0);
+  mind.visits++;
+  keep(mind);
   if (import.meta.env.DEV) Object.assign(window, { place: { mind, world, eye: () => eye } });
 
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.35 : 1;
-  const eye = { x: 0, y: 1.6, z: 0.3, yaw: 0, pitch: -0.02, turn: innerWidth < innerHeight ? 0.42 : 0, push: 0 };
-  // Where the pointer is, from -1 to 1
-  const point = { x: 0, y: 0, down: false, touch: false, moved: 0, since: 0 };
+  // turn and tilt are where one means to look; yaw and pitch follow at once, but not abruptly.
+  const eye = { x: 0, y: 1.6, z: 0.4, yaw: 0, pitch: 0, turn: innerWidth < innerHeight ? 0.42 : 0, tilt: -0.03, vx: 0, vz: 0, push: 0, walked: 0 };
   const held = new Set<string>();
+  let pressed = 0; // when the mouse button went down, 0 if it is up
+  // Fingers: one that began on the left walks, any other looks.
+  type Finger = { x: number; y: number; x0: number; y0: number; since: number; moved: number; walks: boolean };
+  const fingers = new Map<number, Finger>();
   let lid = 1;
   let sound: Sound | null = null;
+  const guide = hint();
 
   const wake = (): void => {
     sound ??= new Sound();
   };
-  const aim = (e: PointerEvent): void => {
-    point.x = (e.clientX / innerWidth) * 2 - 1;
-    point.y = 1 - (e.clientY / innerHeight) * 2;
+  const look = (dx: number, dy: number, rate: number): void => {
+    eye.turn -= dx * rate;
+    eye.tilt = clamp(eye.tilt - dy * rate, -1.25, 1.25);
   };
   canvas.addEventListener('pointerdown', (e) => {
     wake();
+    if (e.pointerType === 'mouse') {
+      if (document.pointerLockElement === canvas) pressed = performance.now();
+      // Refused right after Esc, or where it does not exist: the mouse then looks around without it.
+      else void Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});
+      return;
+    }
     canvas.setPointerCapture(e.pointerId);
-    Object.assign(point, { down: true, touch: e.pointerType === 'touch', moved: 0, since: performance.now() });
-    if (point.touch) aim(e);
+    const walks = e.clientX < innerWidth * 0.42 && ![...fingers.values()].some((f) => f.walks);
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, since: performance.now(), moved: 0, walks });
   });
   addEventListener('pointermove', (e) => {
-    if (e.pointerType === 'touch') {
-      if (!point.down) return;
-      point.touch = true;
-      const [x, y] = [point.x, point.y];
-      aim(e);
-      point.moved += Math.hypot(point.x - x, point.y - y);
-      eye.turn += (point.x - x) * 0.9; // the room is dragged, not the head
-      eye.pitch = clamp(eye.pitch - (point.y - y) * 0.7, -0.9, 0.8);
-    } else {
-      point.touch = false;
-      aim(e);
+    if (e.pointerType === 'mouse') {
+      look(e.movementX, e.movementY, 0.0022);
+      return;
     }
+    const finger = fingers.get(e.pointerId);
+    if (!finger) return;
+    const [dx, dy] = [e.clientX - finger.x, e.clientY - finger.y];
+    Object.assign(finger, { x: e.clientX, y: e.clientY, moved: finger.moved + Math.hypot(dx, dy) });
+    if (!finger.walks) look(-dx, -dy, 0.0055); // the room is dragged, not the head
   });
-  const lift = (): void => void (point.down = false);
+  const lift = (e: PointerEvent): void => {
+    if (e.pointerType === 'mouse') pressed = 0;
+    fingers.delete(e.pointerId);
+  };
   addEventListener('pointerup', lift);
   addEventListener('pointercancel', lift);
-  addEventListener('blur', () => (lift(), held.clear()));
+  addEventListener('blur', () => {
+    pressed = 0;
+    fingers.clear();
+    held.clear();
+  });
+  document.addEventListener('pointerlockchange', () => canvas.classList.toggle('inside', document.pointerLockElement === canvas));
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  addEventListener('wheel', (e) => void (eye.push = clamp(eye.push - e.deltaY * 0.0012, -0.7, 0.7)), { passive: true });
+  addEventListener('wheel', (e) => void (eye.push = clamp(eye.push - e.deltaY * 0.004, -1.4, 1.4)), { passive: true });
   addEventListener('keydown', (e) => {
     if (e.target !== document.body || e.metaKey || e.ctrlKey) return;
     if (/^(Arrow|Space)/.test(e.code)) e.preventDefault();
@@ -131,9 +149,10 @@ const start = (gl: WebGL2RenderingContext): void => {
   let drowned = 0;
   let passing = 40;
   let old: Vec = [0, 0, 1];
+  let floor = 0; // where the bend had the floor, a moment ago
   let speed = 0;
-  let wasDown = false;
   let lean = 0;
+  let before = { cam: [0, 1.6, 0], look: [1, 0, 0, 0, 1, 0, 0, 0, 1] }; // the camera of the last picture
 
   const draw = (stamp: number): void => {
     requestAnimationFrame(draw);
@@ -151,18 +170,12 @@ const start = (gl: WebGL2RenderingContext): void => {
     }
 
     // Looking
-    const mouse = !point.touch;
-    const edge = (v: number): number => Math.sign(v) * Math.max(0, Math.abs(v) - 0.5) ** 1.5;
-    if (mouse) eye.turn -= edge(point.x) * dt * 2.1 * calm;
-    // Left alone in front of a wall, one is slowly turned back towards the doors.
-    if (!point.down && steady > 9 && wasOn === null) eye.turn += (Math.round(eye.turn / Math.PI) * Math.PI - eye.turn) * dt * 0.06;
-    if (held.has('ArrowLeft') || held.has('KeyA')) eye.turn += dt * 0.8;
-    if (held.has('ArrowRight') || held.has('KeyD')) eye.turn -= dt * 0.8;
-    const ease = 1 - Math.exp(-dt * 2.6);
-    const tangent = Math.atan((world.bend(eye.z + 0.6) - world.bend(eye.z - 0.6)) / 1.2);
-    const yaw = eye.turn - (mouse ? point.x * 0.42 : 0) - tangent * Math.cos(eye.turn);
-    eye.yaw += (yaw - eye.yaw) * ease;
-    if (mouse) eye.pitch += (point.y * 0.5 - 0.03 - eye.pitch) * ease;
+    if (held.has('ArrowLeft')) eye.turn += dt * 1.7;
+    if (held.has('ArrowRight')) eye.turn -= dt * 1.7;
+    const ease = 1 - Math.exp(-dt * 22);
+    const swing = (eye.turn - eye.yaw) * ease;
+    eye.yaw += swing;
+    eye.pitch += (eye.tilt - eye.pitch) * ease;
     const sway = calm * 0.008;
     const a = eye.yaw + Math.sin(clock * 0.31) * sway;
     const b = eye.pitch + Math.sin(clock * 0.47 + 1) * sway;
@@ -171,16 +184,10 @@ const start = (gl: WebGL2RenderingContext): void => {
     const up: Vec = [Math.sin(a) * Math.sin(b), Math.cos(b), -Math.cos(a) * Math.sin(b)];
     const wide = innerWidth / innerHeight;
     const zoom = wide < 1 ? 0.95 : 1.02;
-    const gx = mouse || point.down ? point.x : 0;
-    const gy = mouse || point.down ? point.y : 0;
-    const raw = [0, 1, 2].map((i) => (right[i] ?? 0) * gx * wide * 0.5 + (up[i] ?? 0) * gy * 0.5 + (forward[i] ?? 0) * zoom) as Vec;
-    const length = Math.hypot(...raw);
-    const gaze = raw.map((v) => v / length) as Vec;
+    const gaze = forward;
     const turned = Math.acos(clamp(gaze[0] * old[0] + gaze[1] * old[1] + gaze[2] * old[2], -1, 1));
-    const jumped = point.touch && point.down !== wasDown; // a finger lands anywhere: that is not a glance
-    wasDown = point.down;
     old = gaze;
-    speed += ((jumped ? speed : turned / dt) - speed) * (1 - Math.exp(-dt * 4));
+    speed += (turned / dt - speed) * (1 - Math.exp(-dt * 4));
     steady = speed < 0.12 ? steady + dt : 0;
 
     const toThing = (room: Room): { angle: number; far: number } => {
@@ -200,20 +207,16 @@ const start = (gl: WebGL2RenderingContext): void => {
       return Math.abs(x) < 0.68 + 0.7 * t;
     };
     let looked: number | null = null;
-    let rapt = false; // near enough to it to stay
     for (const id of [here, here + Math.sign(gaze[2])]) {
       const { angle, far } = toThing(world.room(id));
-      if (looked === null && angle < Math.atan(0.75 / far) + (id === here ? 0.09 : 0.02) && visible(world.room(id))) {
-        looked = id;
-        rapt = far < 2.7;
-      }
+      if (looked === null && angle < Math.atan(0.75 / far) + (id === here ? 0.09 : 0.02) && visible(world.room(id)) && world.room(id).what !== 5) looked = id;
     }
 
-    lean += (clamp(gx, -1, 1) * 0.16 - lean) * (1 - Math.exp(-dt * 0.55));
+    lean += (clamp((-swing / dt) * 0.12, -0.17, 0.17) - lean) * (1 - Math.exp(-dt * 0.55));
 
     // Eyes
-    const long = point.touch && point.down && point.moved < 0.04 && stamp - point.since > 450;
-    const shut = (point.down && !point.touch) || long || held.has('Space');
+    const resting = [...fingers.values()].some((f) => f.moved < 12 && stamp - f.since > 600);
+    const shut = (pressed > 0 && stamp - pressed > 180) || resting || held.has('Space');
     onFor = looked !== null && looked === wasOn ? onFor + dt : 0;
     if (onFor > nextBlink && blink <= 0) {
       blink = 0.34;
@@ -242,7 +245,7 @@ const start = (gl: WebGL2RenderingContext): void => {
     }
 
     // Being
-    const behind = Math.cos(eye.yaw + tangent) < -0.2;
+    const behind = Math.cos(eye.yaw) < -0.2;
     dwell(mind, { dt, speed, on: looked !== null, flinch: wasOn !== null && looked === null && speed > 1.3, behind, shut, steady });
     wasOn = looked;
     const still = clamp((steady - 1) / 6);
@@ -263,6 +266,7 @@ const start = (gl: WebGL2RenderingContext): void => {
     // Whatever the eye rests on begins to grow.
     if (looked === null && steady > 0.7 && !shut) {
       const x = eye.x - world.bend(eye.z);
+      const { wide: W, high: H } = world.room(here);
       const reach = Math.min(
         gaze[0] !== 0 ? (Math.sign(gaze[0]) * W - x) / gaze[0] : 99,
         gaze[1] > 0 ? (H - eye.y) / gaze[1] : eye.y / Math.max(-gaze[1], 1e-4),
@@ -273,20 +277,29 @@ const start = (gl: WebGL2RenderingContext): void => {
       if (reach > 0 && !door) world.touch(at, dt);
     }
 
-    // Walking is looking ahead.
-    const ahead = Math.cos(eye.yaw + tangent);
-    let pace = 0.4 * Math.sign(ahead) * clamp((Math.abs(gaze[2]) - 0.8) / 0.18) * (rapt ? 0 : looked !== null ? 0.5 : 1);
-    pace *= clamp((clock - 9) / 6); // at first, only look
-    if (held.has('ArrowUp') || held.has('KeyW')) pace = 0.75 * Math.sign(ahead);
-    if (held.has('ArrowDown') || held.has('KeyS')) pace = -0.6 * Math.sign(ahead);
-    pace = (pace + eye.push * Math.sign(ahead)) * (shut ? 0 : 1) * (1 - 0.45 * clamp(world.water));
-    eye.push *= Math.exp(-dt * 1.5);
-    eye.z += pace * dt;
-    const room = world.room(Math.floor(eye.z / L));
-    const local = eye.z - (room.id + 0.5) * L;
-    const aside = -Math.sign(room.x) * 0.5 * clamp((3 - Math.abs(local)) / 1.4);
-    eye.x += (aside + world.bend(eye.z) - eye.x) * (1 - Math.exp(-dt * 1.4));
-    eye.y = 1.6 + Math.sin(eye.z * 4.2) * 0.018 * calm + (world.water > 1.6 ? Math.sin(clock * 0.5) * 0.04 : 0);
+    // Walking
+    const on = (...codes: string[]): number => (codes.some((code) => held.has(code)) ? 1 : 0);
+    let ahead = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown') + eye.push;
+    let across = on('KeyD') - on('KeyA');
+    for (const f of fingers.values())
+      if (f.walks) {
+        ahead += clamp((f.y0 - f.y) / 55, -1, 1);
+        across += clamp((f.x - f.x0) / 55, -1, 1);
+      }
+    eye.push *= Math.exp(-dt * 3);
+    const pace = (1.55 * (on('ShiftLeft', 'ShiftRight') ? 1.6 : 1) * (shut ? 0 : 1) * (1 - 0.45 * clamp(world.water))) / Math.max(1, Math.hypot(ahead, across));
+    const grip = 1 - Math.exp(-dt * 9);
+    eye.vx += ((-Math.sin(eye.yaw) * ahead + Math.cos(eye.yaw) * across) * pace - eye.vx) * grip;
+    eye.vz += ((Math.cos(eye.yaw) * ahead + Math.sin(eye.yaw) * across) * pace - eye.vz) * grip;
+    // The floor moves too, when the rooms bend
+    eye.x += world.bend(eye.z) - floor;
+    const next = world.stand(eye, { x: eye.x + eye.vx * dt, z: eye.z + eye.vz * dt });
+    eye.walked += Math.hypot(next.x - eye.x, next.z - eye.z);
+    Object.assign(eye, next);
+    floor = world.bend(eye.z);
+    guide.toggle(eye.walked < 0.8 && clock > 2.5);
+
+    eye.y = 1.6 + Math.sin(eye.walked * 4.4) * 0.02 * calm + (world.water > 1.6 ? Math.sin(clock * 0.5) * 0.04 : 0);
 
     passing -= dt;
     if (passing < -7) passing = 24 + Math.random() * 50;
@@ -298,7 +311,7 @@ const start = (gl: WebGL2RenderingContext): void => {
     // Drawing
     if (!now || !then || !mixed) return;
     const base = here - 3;
-    const { a: ra, b: rb, c: rc, spots, other, many } = world.pack(base);
+    const { a: ra, b: rb, c: rc, spots, other, many, size: sizes, what } = world.pack(base);
     const [sky, distant, around] = season(world.thaw);
     gl.viewport(0, 0, now.width, now.height);
     gl.bindFramebuffer(gl.FRAMEBUFFER, now.buffer);
@@ -327,6 +340,8 @@ const start = (gl: WebGL2RenderingContext): void => {
     gl.uniform4fv(place.at('uSpot'), spots);
     gl.uniform1fv(place.at('uOther'), other);
     gl.uniform1fv(place.at('uMany'), many);
+    gl.uniform2fv(place.at('uSize'), sizes);
+    gl.uniform1fv(place.at('uWhat'), what);
     one('uLean', lean);
     one('uLoose', clamp((world.water - 1.5) / 1.4) ** 2);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -340,7 +355,14 @@ const start = (gl: WebGL2RenderingContext): void => {
     gl.uniform1i(rest.at('uNow'), 0);
     gl.uniform1i(rest.at('uThen'), 1);
     gl.uniform2f(rest.at('uRes'), now.width, now.height);
-    gl.uniform1f(rest.at('uKeep'), 0.86 - clamp(speed * 0.5, 0, 0.35));
+    gl.uniform1f(rest.at('uKeep'), 0.88);
+    gl.uniform1f(rest.at('uZoom'), zoom);
+    const look3 = [...right, ...up, ...forward];
+    gl.uniform3f(rest.at('uCam'), eye.x, eye.y, eye.z);
+    gl.uniform3fv(rest.at('uCam0'), before.cam);
+    gl.uniformMatrix3fv(rest.at('uLook'), false, look3);
+    gl.uniformMatrix3fv(rest.at('uLook0'), false, before.look);
+    before = { cam: [eye.x, eye.y, eye.z], look: look3 };
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     [then, mixed] = [mixed, then];
 
@@ -352,7 +374,7 @@ const start = (gl: WebGL2RenderingContext): void => {
     show.use();
     gl.uniform1i(show.at('uPic'), 0);
     gl.uniform2f(show.at('uRes'), canvas.width, canvas.height);
-    gl.uniform2f(show.at('uGaze'), gx * 0.5 + 0.5, gy * 0.5 + 0.5);
+    gl.uniform2f(show.at('uGaze'), 0.5, 0.5);
     gl.uniform1f(show.at('uTime'), clock);
     gl.uniform1f(show.at('uSeen'), mind.seen);
     gl.uniform1f(show.at('uLid'), clamp(lid));

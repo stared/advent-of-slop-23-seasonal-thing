@@ -35,11 +35,12 @@ uniform float uOther[${CELLS}]; // how much of a room was grown rather than buil
 uniform float uMany[${CELLS}];  // how many more there are, before and behind
 uniform float uLoose;   // under water nothing is held down
 uniform float uLean;    // it moves as the visitor moves, later
+uniform vec2 uSize[${CELLS}];  // half the width, and the height
+uniform float uWhat[${CELLS}]; // 0 fir, 1 house, 2 dog, 3 door, 4 child, 5 nothing
 uniform sampler3D uNoise;
 
 const float L = 7.0;
-const float W = 2.5;
-const float H = 3.3;
+float W = 2.5, H = 3.3; // of the room last asked about: cellOf() sets them
 const float WY = 1.85;
 const float WR = 0.78;
 const mat3 SKEW = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6);
@@ -60,7 +61,11 @@ float rod(vec3 p, vec3 a, vec3 b, float r) {
   return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)) - r;
 }
 float bend(float z) { return uBend * (sin(z * 0.21) * 1.4 + sin(z * 0.083 + 1.0) * 2.0 - sin(1.0) * 2.0); }
-int cellOf(float z) { return clamp(int(floor(z / L)) - uBase, 0, ${CELLS - 1}); }
+int cellOf(float z) {
+  int c = clamp(int(floor(z / L)) - uBase, 0, ${CELLS - 1});
+  W = uSize[c].x; H = uSize[c].y;
+  return c;
+}
 
 float fir(vec3 p, float g) {
   float top = 2.25 * g;
@@ -87,6 +92,48 @@ float fir(vec3 p, float g) {
     if (hash(r * 3.0 + mod(id, n) * 11.0) > 0.7) tip = min(tip, length(q - vec3(far, -0.3 * far - 0.03, 0.0)));
   }
   return d * 0.6;
+}
+
+// A small house, with somebody in
+float house(vec3 p, float g) {
+  p /= g;
+  float d = box(p - vec3(0, 0.36, 0), vec3(0.46, 0.36, 0.34));
+  vec3 r = vec3(p.x, p.y - 0.72, abs(p.z));
+  float roof = max(dot(r.yz, vec2(0.77, 0.64)) - 0.245, max(abs(p.x) - 0.54, -r.y - 0.06));
+  d = min(d, roof);
+  d = min(d, box(p - vec3(0.22, 1.05, 0.08), vec3(0.055, 0.17, 0.055)));
+  vec3 w = vec3(abs(p.x) - 0.22, p.y - 0.42, abs(p.z) - 0.34);
+  tip = min(tip, box(w, vec3(0.05, 0.075, 0.004)) * g);
+  return d * g * 0.85;
+}
+
+// A dog, sitting, looking away
+float dog(vec3 p, float g) {
+  p /= g;
+  float n = (tex(p * 1.9).x - 0.5) * 0.03;
+  float d = rod(p, vec3(0, 0.2, -0.12), vec3(0, 0.56, 0.1), 0.13);
+  vec3 q = vec3(abs(p.x), p.yz);
+  d = smin(d, length((q - vec3(0.12, 0.13, -0.08)) * vec3(1.2, 1.0, 0.75)) - 0.125, 0.08);
+  d = smin(d, rod(q, vec3(0.075, 0.48, 0.14), vec3(0.075, 0.03, 0.2), 0.036), 0.05);
+  d = smin(d, rod(p, vec3(0, 0.58, 0.1), vec3(0, 0.78, 0.15), 0.075), 0.08);
+  d = smin(d, length((p - vec3(0, 0.85, 0.17)) * vec3(1.1, 1.05, 0.95)) - 0.088, 0.04);
+  d = smin(d, rod(p, vec3(0, 0.83, 0.22), vec3(0, 0.8, 0.36), 0.036), 0.04);
+  d = smin(d, rod(q, vec3(0.05, 0.9, 0.14), vec3(0.075, 1.0, 0.13), 0.02), 0.03);
+  d = smin(d, rod(p, vec3(0, 0.05, -0.2), vec3(0.2, 0.035, -0.42), 0.03), 0.05);
+  return (d - n) * g * 0.8;
+}
+
+// A door that belongs to no wall
+float ajar(vec3 p, float g) {
+  p /= g;
+  vec2 f = abs(vec2(p.x, p.y - 1.0)) - vec2(0.44, 1.02);
+  float frame = max(abs(max(f.x, f.y)) - 0.05, abs(p.z) - 0.07);
+  vec3 q = p - vec3(-0.4, 1.0, 0.0);
+  q.xz *= rot(0.5);
+  float slab = box(q - vec3(0.4, 0, 0), vec3(0.4, 0.99, 0.022));
+  slab = min(slab, length(q - vec3(0.72, -0.02, -0.05)) - 0.028);
+  tip = min(tip, box(p - vec3(0.36, 1.0, 0.0), vec3(0.015, 0.95, 0.004)) * g);
+  return min(frame, slab) * g * 0.9;
 }
 
 float hair; // set by figure(): below zero where it is hair
@@ -152,9 +199,17 @@ float thing(vec3 p, int c) {
   p.xy *= rot(uLoose * 0.2 * sin(when * 0.8 + 1.0));
   p.yz *= rot(uLoose * 0.24 * cos(when * 0.7));
   p.xz *= rot(a.z);
-  float d = fir(p, b.x);
+  float what = uWhat[c], d = 9.0;
+  if (b.x > 0.04) {
+    if (what < 0.5) d = fir(p, b.x);
+    else if (what < 1.5) d = house(p, b.x * 1.25);
+    else if (what < 2.5) d = dog(p, b.x * 1.05);
+    else if (what < 3.5) d = ajar(p, b.x);
+  }
   float only = tip;
-  if (b.y > 0.02) d = smin(d, figure(p, b.y, b.z), 0.1);
+  float tall = what > 3.5 && what < 4.5 ? 0.64 : 1.0;
+  if (what > 0.5 && what < 3.5) tall = max(0.3, smoothstep(-0.1, 0.65, b.y)); // it gets up
+  if (b.y > 0.02) d = smin(d, figure(p / tall, b.y, b.z) * tall, 0.1);
   if (b.z > 0.04) d = smin(d, branching(p, b.z), 0.07);
   tip = only;
   return d;
@@ -164,7 +219,7 @@ float iceBlock(vec3 p, int c) {
   float i = uA[c].w;
   if (i < 0.04) return 9.0;
   p -= vec3(uA[c].x, 0.0, uA[c].y);
-  float d = box(p - vec3(0, 1.12 * i * sqrt(i), 0), vec3(0.62, 1.2 * i * sqrt(i), 0.55) * vec3(0.45 + 0.55 * i, 1, 0.45 + 0.55 * i)) - 0.18 * min(1.0, i * 2.5);
+  float d = box(p - vec3(0, 1.12 * i * sqrt(i), 0), vec3(0.62, 1.2 * i * sqrt(i), 0.55) * mix(vec3(1), vec3(0.95 + 0.6 * hash(float(c + uBase) + 0.5), 0.72 + 0.4 * hash(float(c + uBase) + 9.5), 1.15), min(uWhat[c], 1.0)) * vec3(0.45 + 0.55 * i, 1, 0.45 + 0.55 * i)) - 0.18 * min(1.0, i * 2.5);
   if (d > 0.5) return d;
   vec4 n = tex(p * 0.22 + float(c + uBase) * 0.37);
   vec4 m = tex(p * vec3(0.7, 0.25, 0.7) + 0.5);
@@ -246,7 +301,7 @@ float shell(vec3 p, int c, float lz) {
   float d = min(side, min(p.y, H - p.y));
   if (o > 0.02) {
     // Vaulted, ribbed: closer to the inside of something
-    float arch = 2.62 - length(vec2(p.x, max(p.y - 0.75, 0.0) * 1.05));
+    float arch = W + 0.12 - length(vec2(p.x, max(p.y - 0.75, 0.0) * (W + 0.12) / (H - 0.8)));
     float rib = pow(abs(cos(p.z * 3.1416 * 0.857 + sin(p.y * 1.7) * 0.25)), 4.0);
     if (sign(p.x) == uC[c].x) rib *= smoothstep(0.0, 0.5, length(vec2(lz, p.y - WY)) - WR);
     float grownSide = smin(arch, p.y + 0.02, 0.9) - 0.34 * rib * smoothstep(-0.2, 0.9, p.y) + 0.1 * sin(p.z * 2.1 + p.y * 3.0) * 0.4;
@@ -384,6 +439,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
   }
 
   vec3 n = normal(p, 0.004 + 0.002 * t);
+  cellOf(p.z);
   hair = 1.0;
   float dT = thing(q, c);
   float isHair = smoothstep(0.012, -0.012, hair);
@@ -401,6 +457,8 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
   else if (dT < dF && dT < 0.012 + 0.002 * t) {
     alb = mix(vec3(0.035, 0.04, 0.032), mix(vec3(0.12, 0.112, 0.1), vec3(0.016, 0.013, 0.012), isHair), uB[c].y);
     alb = mix(alb, vec3(0.12, 0.05, 0.045), uB[c].z * 0.7) * (0.5 + n2.x);
+    float made = uWhat[c]; // houses and doors are painted wood
+    if (made == 1.0 || made == 3.0) alb = mix(alb, vec3(0.2, 0.17, 0.13) * (0.4 + n2.y), (1.0 - uB[c].y) * uB[c].x);
     gloss = 0.35 + 0.4 * uB[c].z * (1.0 - uB[c].y) + 0.35 * isHair;
   } else if (dF < 0.012 + 0.002 * t) { alb = uC[c].y == 2.0 && q.y > 0.4 && q.y < 0.7 ? vec3(0.34, 0.33, 0.29) : vec3(0.12, 0.09, 0.07); alb *= 0.5 + n2.y; }
   else {
@@ -431,6 +489,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
   float ao = 1.0;
   if (full) {
     ao = clamp(map(p + n * 0.1) / 0.1, 0.0, 1.0) * 0.1 + clamp(map(p + n * 0.24) / 0.24, 0.0, 1.0) * 0.25 + clamp(map(p + n * 0.6) / 0.6, 0.0, 1.0) * 0.65;
+    cellOf(p.z);
     if (wall) {
       // How far the second nearest side of the room is: near zero in a corner
       vec4 m = vec4(W - abs(q.x), q.y, H - q.y, L * 0.5 - 0.16 - abs(q.z));
@@ -458,19 +517,38 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
       }
       b *= clamp(k, 0.0, 1.0);
     }
-    lit += uSky * b * 5.0;
+    lit += uSky * b * 8.0;
+    // Where the light lands, it is a lamp of its own: one bounce, with its own shadows
+    float down = min(WY / l.y, 2.0 * W / abs(l.x));
+    vec3 patch_ = vec3(W * s, WY, 0) - l * down + vec3(s * 0.05, 0.05, 0);
+    vec3 pe = patch_ - q; float p2 = dot(pe, pe), pd = sqrt(p2); pe /= max(pd, 0.01);
+    float from = patch_.y > 0.3 ? max(-pe.x * -s, 0.0) : max(-pe.y, 0.0);
+    float bounce = max(dot(n, pe) * 0.85 + 0.15, 0.0) * (0.12 + 0.88 * from) / (0.55 + p2);
+    if (full && bounce > 0.004) {
+      float k = 1.0, st = 0.06 + 0.3 * fract(sin(dot(gl_FragCoord.xy + fract(uFrame * 0.7549) * 47.0, vec2(39.35, 11.14))) * 24634.63);
+      for (int i = 0; i < 9; i++) {
+        if (st > pd - 0.25) break;
+        vec3 sp = q + pe * st + n * 0.03;
+        float d = min(min(thing(sp, c), iceBlock(sp, c) + 0.05), furniture(sp, c));
+        k = min(k, 2.5 * d / min(st, pd - st + 0.2));
+        if (k < 0.03) break;
+        st += clamp(d, 0.1, 0.6);
+      }
+      bounce *= clamp(k, 0.0, 1.0);
+    }
+    lit += uSky * 1.5 * bounce;
     // The glow of the opening
     vec3 e = vec3(W * s, WY, 0) - q; float r2 = dot(e, e); e /= sqrt(r2);
-    lit += uSky * 1.5 * max(dot(n, e) * 0.8 + 0.2, 0.0) * max(e.x * s, 0.0) / (0.7 + r2);
+    lit += uSky * 1.0 * max(dot(n, e) * 0.9 + 0.1, 0.0) * pow(max(e.x * s, 0.0), 1.5) / (0.7 + r2);
     lit += uSky * gloss * 0.7 * pow(max(dot(reflect(rd, n), e), 0.0), 24.0) / (0.4 + r2 * 0.3);
   }
   float bulb = uC[c].w;
   if (bulb > 0.01) {
     vec3 e = bulbAt(c) - q; float r2 = dot(e, e); e /= sqrt(r2);
-    lit += vec3(1.0, 0.5, 0.18) * bulb * (max(dot(n, e), 0.0) * 1.1 + gloss * pow(max(dot(reflect(rd, n), e), 0.0), 30.0)) / (0.12 + r2);
+    lit += vec3(1.0, 0.44, 0.14) * bulb * 0.8 * (max(dot(n, e), 0.0) * 1.1 + gloss * pow(max(dot(reflect(rd, n), e), 0.0), 30.0)) / (0.12 + r2 * (0.7 + 0.25 * r2));
   }
   // Light from the far end of the row, and a little from nowhere
-  lit += uFar * 0.3 * max(n.z * -0.6 + 0.4, 0.0) + uNear * (0.08 + 0.05 * n.y);
+  lit += uFar * 0.16 * max(n.z * -0.6 + 0.4, 0.0) + uNear * 0.02;
   if (uB[c].w > 0.01) {
     vec3 e = vec3(uA[c].x, 1.0, uA[c].y) - q;
     lit += vec3(1.0, 0.42, 0.12) * lamp * 0.14 / (0.35 + dot(e, e));
@@ -558,7 +636,7 @@ void main() {
     float n = tex(p * 0.09 + vec3(0, -uTime * 0.006, uTime * 0.004)).x;
     float m = 0.12 + smoothstep(0.35, 0.75, n);
     air += uSky * beam(q, c) * m * 0.17 * dt * exp(-dt * float(i) * 0.09);
-    if (uC[c].w > 0.01) { vec3 e = q - bulbAt(c); air += vec3(1.0, 0.45, 0.15) * uC[c].w * 0.035 * dt / (0.03 + dot(e, e)); }
+    if (uC[c].w > 0.01) { vec3 e = q - bulbAt(c); air += vec3(1.0, 0.45, 0.15) * uC[c].w * 0.012 * dt / (0.012 + dot(e, e) * (1.0 + dot(e, e))); }
   }
   for (int i = 0; i < 4; i++) {
     float d = 0.8 + 0.75 * float(i);
@@ -576,7 +654,7 @@ void main() {
   }
   col += air;
 
-  frag = vec4(max(col, 0.0), 1.0);
+  frag = vec4(max(col, 0.0), min(reach, 30.0) / 32.0);
 }`;
 
 // Averages with what was there before: the picture settles where the eye rests.
@@ -584,20 +662,29 @@ export const settle = `#version 300 es
 precision highp float;
 out vec4 frag;
 uniform sampler2D uNow, uThen;
+uniform vec3 uCam, uCam0;
+uniform mat3 uLook, uLook0;
+uniform float uZoom;
 uniform vec2 uRes;
 uniform float uKeep;
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
-  vec3 now = textureLod(uNow, uv, 0.0).rgb;
+  vec4 pic = textureLod(uNow, uv, 0.0);
+  vec3 now = pic.rgb;
+  // Where this point was in the last picture
+  vec3 at = uCam + uLook * normalize(vec3((gl_FragCoord.xy - 0.5 * uRes) / uRes.y, uZoom)) * pic.a * 32.0 - uCam0;
+  vec3 was = at * uLook0;
+  vec2 uv0 = was.xy / max(was.z, 0.01) * uZoom * uRes.y / uRes + 0.5;
+  float keep = was.z > 0.01 && all(lessThan(abs(uv0 - 0.5), vec2(0.5))) ? uKeep : 0.0;
   vec3 lo = now, hi = now;
   for (int i = 0; i < 4; i++) {
     vec2 o = vec2(i == 0 ? 1 : i == 1 ? -1 : 0, i == 2 ? 1 : i == 3 ? -1 : 0);
     vec3 s = textureLod(uNow, uv + o / uRes, 0.0).rgb;
     lo = min(lo, s); hi = max(hi, s);
   }
-  vec3 then = clamp(textureLod(uThen, uv, 0.0).rgb, lo * 0.8, hi * 1.2);
+  vec3 then = clamp(textureLod(uThen, uv0, 0.0).rgb, lo * 0.8, hi * 1.2);
   // Averaged as the eye sees it, so that edges against the bright windows come out smooth
-  vec3 c = mix(now / (1.0 + now), then / (1.0 + then), uKeep);
+  vec3 c = mix(now / (1.0 + now), then / (1.0 + then), keep);
   frag = vec4(c / max(1.0 - c, 0.02), 1.0);
 }`;
 
@@ -621,13 +708,14 @@ void main() {
   vec2 ca = (uv - 0.5) * 0.0022;
   vec3 c = vec3(textureLod(uPic, uv + ca, lod).r, textureLod(uPic, uv, lod).g, textureLod(uPic, uv - ca, lod).b);
   vec3 bloom = textureLod(uPic, uv, 3.5).rgb * 0.4 + textureLod(uPic, uv, 5.0).rgb * 0.35 + textureLod(uPic, uv, 6.2).rgb * 0.25;
-  c = mix(c, bloom, 0.17) + max(bloom - 0.35, 0.0) * 0.3;
+  c = mix(c, bloom, 0.07) + max(bloom - 0.35, 0.0) * 0.3;
 
   float g = dot(c, vec3(0.3, 0.55, 0.15));
   c = mix(g * mix(vec3(0.92, 1.0, 1.06), vec3(1.1, 0.98, 0.78), 0.45), c, uColour);
   vec2 v = (gl_FragCoord.xy / uRes - 0.5) * vec2(1.0, 0.9);
   c *= 1.0 - smoothstep(0.1, 0.62, dot(v, v) * 1.7) * 0.8;
-  c *= 1.75;
+  c *= 1.9;
+  c = c * c / (c + 0.045); // the dark stays dark
   c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
   c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
   float n = hash(gl_FragCoord.xy + fract(uTime) * 311.0) + hash(gl_FragCoord.xy * 1.3 - fract(uTime * 1.7) * 173.0) - 1.0;

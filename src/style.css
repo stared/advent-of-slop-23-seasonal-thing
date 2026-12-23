@@ -10,10 +10,38 @@ canvas {
   inset: 0;
   width: 100%;
   height: 100%;
-  cursor: none;
+  cursor: grab;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+}
+canvas.inside {
+  cursor: none;
+}
+.hint {
+  position: fixed;
+  bottom: 7vh;
+  left: 50%;
+  width: 190px;
+  translate: -50% 0;
+  opacity: 0;
+  transition: opacity 1.5s;
+  pointer-events: none;
+}
+.hint.thumb {
+  left: 21%;
+  width: 110px;
+}
+.hint.shown {
+  opacity: 0.55;
+}
+.hint svg {
+  display: block;
+  fill: none;
+  stroke: #e8eef0;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .still {
   position: fixed;
