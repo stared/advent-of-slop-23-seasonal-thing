@@ -895,7 +895,7 @@ vec3 wallPaint(vec3 q, vec3 s, vec4 n1, vec4 n2, float up, out float gloss, out 
   }
   vec3 alb;
   if (up > 0.7) {
-    if (SHAPE == 5.0) { gloss = 0.25; return mix(vec3(0.62, 0.68, 0.74), vec3(0.17, 0.16, 0.12), min(1.0, uThaw * smoothstep(0.4, 0.6, n1.y) * 1.3 + 0.85 * smoothstep(0.7, 0.95, uThaw))) * (0.8 + 0.3 * n2.x); }
+    if (SHAPE == 5.0) { gloss = 0.25; return mix(vec3(0.62, 0.68, 0.74), vec3(0.17, 0.16, 0.12), 1.0 - (1.0 - min(1.0, uThaw * 1.2) * smoothstep(0.36, 0.64, n1.y + 0.22 * (n2.y - 0.5))) * (1.0 - 0.85 * smoothstep(0.7, 0.95, uThaw))) * (0.8 + 0.3 * n2.x); }
     if (SKIN == 1.0) {
       vec2 g = abs(fract(q.xz / 0.32) - 0.5);
       line = smoothstep(0.47, 0.485, max(g.x, g.y));
@@ -1118,7 +1118,8 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
       bool top = a.y > 0.7 * g;
       float u = (top ? a.x : a.y) / wide, id = floor(u), side = abs(a.x) > 0.455 * g ? a.z : a.x;
       vec3 v = top ? vec3(a.x * 9.0, a.y * 0.8, a.z * 0.8) : vec3(side * 0.8, a.y * 9.0, id * 0.37);
-      float grain = tex(v).x * 0.6 + tex(v * 2.7).y * 0.4, joint = smoothstep(0.43, 0.49, abs(fract(u) - 0.5));
+      float far = smoothstep(1.2, 4.5, t); // finer than the picture is, from there
+      float grain = mix(tex(v).x, 0.5, far * 0.8) * 0.6 + mix(tex(v * 2.7).y, 0.5, far) * 0.4, joint = smoothstep(0.43, 0.49, abs(fract(u) - 0.5));
       float run = tex(vec3(side * 2.6, a.y * 0.25, 0.4)).z; // where water has run down
       alb = mix(vec3(0.13, 0.125, 0.115), vec3(0.24, 0.23, 0.205), hash(id * 3.1 + SEED)) * (0.35 + 1.1 * grain) * (0.55 + 0.75 * run);
       alb = mix(alb, vec3(0.17, 0.085, 0.05) * (0.4 + grain), smoothstep(0.5, 0.75, run) * 0.5 * float(!top));
