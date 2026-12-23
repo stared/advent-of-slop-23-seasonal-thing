@@ -40,6 +40,7 @@ export const through = (from: Room, d: Door): Way => {
 };
 const cross2 = (a: [number, number], b: [number, number]): number => a[0] * b[1] - a[1] * b[0];
 
+const MARGIN = 0.46; // no nearer to a wall than this, but for a door
 // A bed keeps the shape of whoever lay in it, a table those who have left it
 const remembers = (room: Room): boolean => room.furn.kind === 2 || room.furn.kind === 7;
 
@@ -402,13 +403,13 @@ export class World {
         z += (gz / g) * (0.275 - d);
       }
     // Walls, and the ways through them
-    const [sx, sz] = [room.w - 0.46, room.d - 0.46];
+    const [sx, sz] = [room.w - MARGIN, room.d - MARGIN];
     const inWay = room.doors.find((d) => {
       if (d.side === 4 || d.shut || d.flat || !d.to) return false;
       const p = placeOf(room, d);
       const along = d.side < 2 ? z - d.off : x - d.off;
       const u = (x - p.x) * p.nx + (z - p.z) * p.nz;
-      return u > -THICK - 0.34 && Math.abs(along) < d.half - 0.05;
+      return u > -THICK - MARGIN - 0.02 && Math.abs(along) < d.half - 0.05;
     });
     if (inWay) {
       const a = inWay.half - 0.24;
