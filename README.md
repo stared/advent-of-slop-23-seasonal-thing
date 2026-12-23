@@ -1,6 +1,6 @@
-# My Advent of AI Slop entry
+# Seasonal thing
 
-A template for [Advent of AI Slop](https://advent-of-slop.quesma.com): one small web page a day, 1 to 24 December
+Day 23 of [Advent of AI Slop](https://advent-of-slop.quesma.com): one small web page a day, 1 to 24 December
 2026, built with any AI tool and published on your own GitHub Pages. One copy of this template per day.
 
 1. **Use this template** (the green button above) to make your own copy. Owner: you. Visibility: public. Name: the
