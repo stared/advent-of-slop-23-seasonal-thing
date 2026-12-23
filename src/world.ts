@@ -175,7 +175,8 @@ export class World {
     const d = from.doors[i];
     if (!d || d.to || d.shut) return;
     if (d.flat) return this.paint(from, i);
-    const old = this.past.filter((room) => room !== from && !this.sights.some((s) => s.room === room) && room.doors.every((e) => e.to !== from));
+    const open = from.doors.filter((e) => !e.shut && !e.flat).length;
+    const old = this.past.filter((room) => (open > 2 || room.doors.filter((e) => !e.shut && !e.flat).length > 1) && room !== from && !this.sights.some((s) => s.room === room) && room.doors.every((e) => e.to !== from));
     let next: Room;
     // What remembers has to be met again
     const dear = old.filter((room) => room.visited && remembers(room));
@@ -191,6 +192,9 @@ export class World {
       const kind = first ? 'snow' : this.kindFor(from);
       this.kindsLately = [kind, ...this.kindsLately].slice(0, 8);
       next = draft(kind, this.mind, this.thaw, this.whatsLately);
+      // A dead end only where there was another way to go
+      const ways = (room: Room): number => room.doors.filter((e) => !e.shut && !e.flat).length;
+      for (let n = 0; n < 12 && ways(next) < 2 && ways(from) < 3; n++) next = draft(n < 6 ? kind : 'corridor', this.mind, this.thaw, this.whatsLately);
       if (first) {
         this.shown = true;
         next.weather = 1;
