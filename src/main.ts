@@ -182,6 +182,7 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
 
   let last = performance.now();
   let slow = 0;
+  let waited = 0.016; // for the last picture
   let lived = 0; // seconds by the clock on the wall
   let skipped = false; // the page was not being shown
   let frame = 0;
@@ -215,7 +216,10 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
     frame++;
     if (frame === 4) ember.classList.add('out');
     // A slower machine gets a softer picture, not a slower one.
-    if (!skipped) slow += (Math.min(real, 6) - slow) * (1 - Math.exp(-real / 0.6));
+    // One long wait among short ones is a hitch, and says nothing of the machine: it counts when the next is long too
+    const took = Math.min(real, waited * 1.5, 6);
+    waited = Math.max(real, 0.008);
+    if (!skipped) slow += (took - slow) * (1 - Math.exp(-took / 0.6));
     skipped = false;
     kept += real;
     lived += real;
