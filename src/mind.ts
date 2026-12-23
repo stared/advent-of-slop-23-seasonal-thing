@@ -8,6 +8,8 @@ export type Mind = {
   seen: number; // how much has been looked at, in all
   visits: number;
   winters: number; // how many times it has frozen again
+  ice: number; // what was looked at the longest before it did: a tree 0, a house 1, a dog 2, a door 3, somebody 4, nothing 5
+  beside: number; // and what one stayed near: a chair 1, a bed 2, a table 3
 };
 
 export type Moment = {
@@ -24,7 +26,7 @@ const key = 'seasonal-thing';
 export const clamp = (x: number, low = 0, high = 1): number => Math.min(high, Math.max(low, x));
 
 export const remember = (): Mind => {
-  const fresh: Mind = { longing: 0.1, dread: 0.1, unrest: 0.1, stillness: 0.1, seen: 0, visits: 0, winters: 0 };
+  const fresh: Mind = { longing: 0.1, dread: 0.1, unrest: 0.1, stillness: 0.1, seen: 0, visits: 0, winters: 0, ice: 4, beside: 1 };
   // Storage may be switched off; then every visit is the first.
   try {
     const kept = JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<Mind>;

@@ -107,7 +107,8 @@ float fir(vec3 p, float g) {
     float along = clamp(q.x / max(far, 0.01), 0.0, 1.0);
     vec3 c = vec3(along * far, -0.42 * far * along * along, 0.0);
     vec3 e = q - c;
-    d = min(d, length(e * vec3(1.0, 1.35, 0.55)) - (0.033 * (1.0 - along * 0.8) + 0.02 * (tex(p * 2.6).x - 0.5)) * g);
+    float needles = abs(fract((q.x - abs(q.z) * 0.8) * 17.0 / g) - 0.5) * 2.0;
+    d = min(d, length(e * vec3(1.0, 1.35, 0.42 + 0.75 * needles)) - (0.033 * (1.0 - along * 0.8) + 0.02 * (tex(p * 2.6).x - 0.5)) * g);
     if (hash(r * 3.0 + mod(id, n) * 11.0) > 0.7) tip = min(tip, length(q - vec3(far, -0.42 * far - 0.03, 0.0)));
   }
   return d * 0.6;
@@ -345,9 +346,13 @@ float furniture(vec3 p) {
   p.yz *= rot(l * 0.5 * cos(when * 0.6));
   p.xz *= rot(FURN.w);
   if (kind < 1.5 || kind > 9.5) { // chairs, all one way, but one
-    vec2 id = clamp(round(p.xz / vec2(0.82, 0.95)), vec2(-1.0), vec2(1.0));
+    vec2 near = p.xz / vec2(0.82, 0.95), mine = round(near), next = mine + sign(near - mine);
+    float all = 9.0, then_ = when;
+    // Once they float they tilt out of their own places, and the ones beside have to be asked too
+    for (int i = 0; i < (many && uLoose > 0.01 ? 4 : 1); i++) {
+    vec2 id = clamp(vec2((i & 1) == 0 ? mine.x : next.x, i < 2 ? mine.y : next.y), vec2(-1.0), vec2(1.0));
     vec3 q = p - vec3(id.x * 0.82, 0, id.y * 0.95);
-
+    when = then_;
     float a = 0.25 * (hash(id.x * 3.0 + id.y * 7.0 + SEED) - 0.5);
     if (id == vec2(1.0, 0.0)) a += 3.0;
     if (many) {
@@ -359,7 +364,9 @@ float furniture(vec3 p) {
     }
     q.xz *= rot(a);
     if (kind < 1.5) q = p;
-    return chair(q) * (many ? 0.75 : 0.9);
+    all = min(all, chair(q) * (many ? 0.75 : 0.9));
+    }
+    return all;
   }
   if (kind < 2.5) { // iron bed
     vec3 q = vec3(abs(p.x), p.y, p.z);
@@ -846,7 +853,7 @@ vec3 direct(vec3 q, vec3 n, bool sun) {
     vec3 e = at + vec3(THING.x, MORE.z, THING.y) - q;
     float r2 = dot(e, e), d = sqrt(r2);
     e /= d;
-    vec3 v = vec3(1.0, 0.42, 0.12) * lamp * 0.42 * max(dot(n, e), 0.0) / max(r2, mix(0.06, 0.7, heart()));
+    vec3 v = vec3(1.0, 0.42, 0.12) * lamp * 0.42 * max(dot(n, e), 0.0) / max(r2, mix(0.12, 0.7, heart()));
     float w = lum(v);
     total += w;
     if (w > 0.0 && rnd() * total < w) { pick = v / w; way = e; far = d - 0.07; bySun = false; }

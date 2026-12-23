@@ -53,13 +53,15 @@ export class World {
   spots: Spot[] = Array.from({ length: SPOTS }, () => ({ room: null, x: 0, y: -99, z: 0, w: 0 }));
   falls: (Fall & { room: Room })[] = [];
   crossed = 0; // doors gone through
+  private looks = [0, 0, 0, 0, 0]; // seconds each kind of thing was looked at this year, and each piece of furniture stayed by
+  private stays = [0, 0, 0, 0];
   private past: Room[] = [];
   private kindsLately: Kind[] = ['plain'];
   private whatsLately: number[] = [];
   private tide = 0; // the height the water is reckoned from
 
   constructor(private mind: Mind, first: boolean) {
-    this.here = opening(first, mind.winters);
+    this.here = opening(first, mind);
     this.whatsLately = [this.here.what];
     this.grow(9);
     this.look({ x: 0, y: 1.6, z: -2.4 }, [0, 0, 1], 1);
@@ -509,6 +511,15 @@ export class World {
       const to = this.toThing(s, eye, gaze);
       const inView = !shut && to.open && to.angle < 0.95;
       const on = looked === room && !shut;
+      if (on && room.what < 5 && this.crossed > 0) {
+        const i = room.figure > 0.6 && room.form < 0.4 ? 4 : room.what;
+        this.looks[i] = (this.looks[i] ?? 0) + dt;
+      }
+      if (s.depth === 0 && this.crossed > 0) {
+        const { kind } = room.furn;
+        const i = kind === 10 ? 1 : kind === 7 ? 3 : kind > 3 && kind < 7 ? kind - 3 : kind;
+        if (i > 0 && i < 4 && Math.hypot(eye.x - room.furn.x, eye.z - room.furn.z) < (kind === 7 || kind === 10 ? 3 : 1.9)) this.stays[i] = (this.stays[i] ?? 0) + dt;
+      }
       room.gone = s.depth === 9 || shut ? room.gone + dt : 0;
       if (room.gone === 0) room.away = false;
       else if (room.gone > 5 && room.visited && !room.away) Object.assign(room, { away: true, times: room.times + 1 });
@@ -689,7 +700,12 @@ export class World {
     this.past = [];
     this.crossed = 0;
     this.kindsLately = ['plain'];
-    this.here = opening(false, this.mind.winters);
+    const most = (list: number[], least: number, or: number): number => (Math.max(...list) < least ? or : list.indexOf(Math.max(...list)));
+    this.mind.ice = most(this.looks, 9, 5);
+    this.mind.beside = most(this.stays, 6, 1);
+    this.looks.fill(0);
+    this.stays.fill(0);
+    this.here = opening(false, this.mind);
     this.tide = 0;
     this.whatsLately = [this.here.what];
     for (const spot of this.spots) Object.assign(spot, { room: null, w: 0 });
