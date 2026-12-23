@@ -370,7 +370,7 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
       world.tread(eye, eye.yaw, steps % 2 ? 1 : -1);
       sound?.step(on, clamp(deep), steps % 2 ? 1 : -1);
     }
-    guide.toggle(eye.walked < 0.8 && clock > 2.5);
+    guide.toggle(eye.walked < 0.8 && clock > 2.5 && lid < 0.5 && drowned === 0);
 
     floor += (world.ground(eye) - floor) * (1 - Math.exp(-dt * 9));
     const wet = world.water - world.here.base;

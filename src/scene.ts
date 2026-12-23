@@ -1289,7 +1289,7 @@ void main() {
     if (far < (first ? FAR - 0.6 : 14.0)) for (int i = ZERO; i < times; i++) { enter(cp); l += shade(p, rd, far, first, k, e, n) / float(times); }
     if (!first) {
       vec3 back = fogged(e + k * l, min(far, 20.0));
-      if (within) back = back * vec3(1.9, 1.4, 0.9) * (1.0 + 3.0 * uLoose) + vec3(0.02, 0.01, 0.004) * (1.0 + 4.0 * uLoose);
+      if (within) back = back * vec3(1.9, 1.4, 0.9) * (1.0 + 5.0 * uLoose) + vec3(0.02, 0.01, 0.004) * (1.0 - 0.8 * uLoose);
       col = mix(col, back, second); skin *= 1.0 - second;
       break;
     }
