@@ -36,9 +36,12 @@ export const noise = (gl: WebGL2RenderingContext): WebGLTexture => {
   const size = 64;
   const data = new Float32Array(size ** 3 * 4);
   let state = 23122026;
+  // Well mixed: a plain congruential one repeats itself every power of two, which are the sizes of these grids
   const random = (): number => {
-    state = (Math.imul(state, 1664525) + 1013904223) | 0;
-    return (state >>> 0) / 4294967296;
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
   const smooth = (t: number): number => t * t * (3 - 2 * t);
   for (let channel = 0; channel < 4; channel++) {

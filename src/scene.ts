@@ -165,6 +165,7 @@ vec3 drift(vec3 p, float when) {
   return p;
 }
 
+float already = 0.0; // how far the eye is from the water in which it sees something
 float hair; // set by figure(): below zero where it is hair
 float figure(vec3 p, float g, float wrong) {
   float up = clamp(p.y / 1.4, 0.0, 1.0);
@@ -989,7 +990,7 @@ vec3 paint(vec3 q, vec3 n) {
   if (dX == m) return vec3(0.1, 0.08, 0.06);
   float gloss, line;
   vec3 s = q + SEED * 3.0;
-  vec3 alb = wallPaint(q, s, tex(s * 0.31), vec4(0.5), n.y, gloss, line);
+  vec3 alb = wallPaint(q, s, tex(SKEW * s * 0.31), vec4(0.5), n.y, gloss, line);
   alb = mix(alb, vec3(0.085, 0.07, 0.062), GROWN * 0.85);
   return mix(alb, vec3(0.5, 0.58, 0.62), frost(q) * 0.85);
 }
@@ -1113,7 +1114,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
   amber = THING.w == 1.0 && dT < 0.02 ? exp(-max(lights, 0.0) * 28.0) : 0.0;
   float dI = iceBlock(q), dF = furniture(q), cloth = linen < dF * 1.15 + 0.003 ? 0.0 : 1.0, bed = hollow, dR = shell(q), dX = fittings(q);
   vec3 s = q + SEED * 3.0;
-  vec4 n1 = tex(s * 0.31), n2 = tex(s * 1.1);
+  vec4 n1 = tex(SKEW * s * 0.31), n2 = tex(SKEW * s.yzx * 1.1);
   vec3 alb; float gloss = 0.15;
   float near = 0.012 + 0.002 * t;
   bool block = dI < dT && dI < dF && dI < dX && dI < max(dR - 0.02, 0.004 + 0.001 * t);
@@ -1133,7 +1134,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
       bool top = a.y > 0.7 * g;
       float u = (top ? a.x : a.y) / wide, id = floor(u), side = abs(a.x) > 0.455 * g ? a.z : a.x;
       vec3 v = top ? vec3(a.x * 9.0, a.y * 0.8, a.z * 0.8) : vec3(side * 0.8, a.y * 9.0, id * 0.37);
-      float far = smoothstep(1.2, 4.5, t); // finer than the picture is, from there
+      float far = smoothstep(1.2, 4.5, t + already); // finer than the picture is, from there
       float grain = mix(tex(v).x, 0.5, far * 0.8) * 0.6 + mix(tex(v * 2.7).y, 0.5, far) * 0.4, joint = smoothstep(0.43, 0.49, abs(fract(u) - 0.5));
       float run = tex(vec3(side * 2.6, a.y * 0.25, 0.4)).z; // where water has run down
       alb = mix(vec3(0.13, 0.125, 0.115), vec3(0.24, 0.23, 0.205), hash(id * 3.1 + SEED)) * (0.35 + 1.1 * grain) * (0.55 + 0.75 * run);
@@ -1165,8 +1166,8 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
     alb = wallPaint(q, s, n1, n2, SHAPE == 5.0 && n.y > -0.2 && q.y < floorAt(q) + 0.06 ? 1.0 : n.y, gloss, line);
     vec4 fine = tex(SKEW * s * 4.3) * 0.6 + tex(SKEW * s.zxy * 2.1) * 0.4;
     vec4 grit = tex(SKEW * s * 15.0), dust = tex(SKEW * s.yzx * 43.0);
-    float touch = 1.0 - smoothstep(0.35, 1.6, t); // what is only seen from as near as this
-    float close = 1.0 - smoothstep(0.8, 4.0, t);
+    float touch = 1.0 - smoothstep(0.35, 1.6, t + already); // what is only seen from as near as this
+    float close = 1.0 - smoothstep(0.8, 4.0, t + already);
     float even = SKIN == 1.0 ? 0.3 : SHAPE == 5.0 ? 0.4 : 1.0; // tiles are smooth
     float pool = n.y > 0.7 && SHAPE != 5.0 ? wetness(q) : 0.0;
 #ifndef LIGHT
@@ -1359,7 +1360,7 @@ void main() {
       float foot = tw / (uRes.y * uZoom * max(abs(dw.y), 0.02));
       drop_ *= 1.0 - smoothstep(0.008, 0.035, foot); b *= 1.0 - smoothstep(0.012, 0.05, foot); a.xy *= 1.0 - 0.85 * smoothstep(0.03, 0.12, foot);
       // Ripples too small to see spread what is reflected, the more the further it is
-      vec2 fine = (vec2(rnd(), rnd()) + vec2(rnd(), rnd()) - 1.0) * (0.004 + 0.012 * uThaw) * clamp(-dw.y * 2.5 - 0.15, 0.0, 1.0); // seen along the water it would only glitter
+      vec2 fine = (vec2(rnd(), rnd()) + vec2(rnd(), rnd()) - 1.0) * (0.004 + 0.012 * uThaw) * clamp(-dw.y * 2.5 - 0.15, 0.0, 1.0) / (1.0 + 0.05 * tw * tw); // seen along the water it would only glitter
       vec3 up = normalize(vec3((a.x + b.x * 0.5) * calm + drop_.x + fine.x, 1.0, (a.y + b.y * 0.5) * calm + drop_.y + fine.y));
       // It has no light of its own: only what comes in by the window, or from the lamp, and near it
       vec3 q = pw - vec3(0, BASE, 0), hang = q - LAMP.yzw;
@@ -1371,7 +1372,7 @@ void main() {
         rd = reflect(dw, up); p = pw + vec3(0, 0.012, 0);
         rd.y = abs(rd.y) + 0.004;
         second = 0.04 + 0.96 * pow(1.0 - clamp(dot(up, -dw), 0.0, 1.0), 4.0);
-        reach = tw;
+        reach = already = tw;
       } else {
         col = mix(col, (uSky * 0.4 + uNear) * (0.12 + 0.88 * day) + bulb_ * (0.25 + a.x), 0.35 + a.x); skin *= 0.65 - a.x;
       }

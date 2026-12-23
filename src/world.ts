@@ -55,6 +55,7 @@ export class World {
   crossed = 0; // doors gone through
   power = 1; // of the electric light. Once a year it fails for a while, and what has a light of its own keeps it
   private failing = -1; // seconds since it did, below zero if not yet
+  private turns: [number, number][] = []; // where one looked, and when
   private looks = [0, 0, 0, 0, 0]; // seconds each kind of thing was looked at this year, and each piece of furniture stayed by
   private stays = [0, 0, 0, 0];
   private past: Room[] = [];
@@ -127,7 +128,7 @@ export class World {
   // A room one has been in, as it is remembered
   private again(room: Room): Room {
     const { dread, unrest } = this.mind;
-    const copy: Room = { ...room, doors: room.doors.map((d) => ({ ...d, to: null, unseen: 0 })), window: { ...room.window }, furn: { ...room.furn }, lamp: { ...room.lamp }, trail: null, snow: null, ghost: null, visited: false, known: 0, gone: 0 };
+    const copy: Room = { ...room, doors: room.doors.map((d) => ({ ...d, to: null, unseen: 0 })), window: { ...room.window }, furn: { ...room.furn }, lamp: { ...room.lamp }, trail: null, snow: null, ghost: null, echo: false, visited: false, known: 0, gone: 0 };
     const r = Math.random;
     if (r() < 0.5) {
       // The other way round
@@ -568,7 +569,8 @@ export class World {
             }
           }
           room.branch = clamp(room.branch + dt * 0.006 * unrest * (room.what === 4 ? 0.4 : 1));
-          if (room.what !== 0 || room.form > 0.03 || room.figure < 0.6) room.form = room.what === 4 ? 0 : clamp(room.form + dt * 0.004 * stillness);
+          if (room.what === 0 && room.figure > 0.65 && room.form > 0.03 && room.form < 0.8 && !room.echo) room.form = Math.max(0.03, room.form - dt * 0.05);
+          else if (room.what !== 0 || room.form > 0.03 || room.figure < 0.6) room.form = room.what === 4 ? 0 : clamp(room.form + dt * 0.004 * stillness);
           room.figure = clamp(room.figure + dt * 0.012 * dread);
           this.leave(room, s, dt);
         }
@@ -587,10 +589,18 @@ export class World {
           if (free >= 0) room.many = Math.min(room.many, free);
         }
         // It is always seen from the back.
-        const [bx, bz] = go(s.way, eye.x, eye.z);
-        const away = Math.atan2(room.x - bx, room.z - bz);
-        const turn = Math.atan2(Math.sin(-away - room.facing), Math.cos(-away - room.facing));
-        room.facing += turn * (1 - Math.exp(-dt * (inView ? 0.3 : 4)));
+        // Except the one in the ice after a winter: that one turns as one did oneself, a while ago
+        if (room.echo && s.depth === 0 && room.figure > 0.5) {
+          this.turns.push([this.clock, Math.atan2(-gaze[0], gaze[2])]);
+          while (this.turns.length > 1 && (this.turns[1]?.[0] ?? 0) < this.clock - 2.6) this.turns.shift();
+          const then = this.turns[0]?.[1] ?? room.facing;
+          room.facing += Math.atan2(Math.sin(then - room.facing), Math.cos(then - room.facing)) * (1 - Math.exp(-dt * 5));
+        } else {
+          const [bx, bz] = go(s.way, eye.x, eye.z);
+          const away = Math.atan2(room.x - bx, room.z - bz);
+          const turn = Math.atan2(Math.sin(-away - room.facing), Math.cos(-away - room.facing));
+          room.facing += turn * (1 - Math.exp(-dt * (inView ? 0.3 : 4)));
+        }
       }
       if (room.kind === 'plain' || room.kind === 'corridor' || room.kind === 'cell')
         if (s.depth === 9 || shut) {
@@ -614,8 +624,8 @@ export class World {
 
   private fail(dt: number): void {
     if (this.failing < 0) {
-      // Where there is a lamp to go out, if possible
-      if (this.thaw < 0.42 || this.thaw > 0.7 || (this.thaw < 0.55 && this.here.lamp.w < 0.3)) return;
+      // Where there is a lamp to go out, and a window that stays, if possible
+      if (this.thaw < 0.42 || this.thaw > 0.7 || (this.thaw < 0.55 && (this.here.lamp.w < 0.3 || (this.here.window.side === 0 && this.here.shape !== 5)))) return;
       this.failing = 0;
     }
     const before = this.failing;
@@ -623,9 +633,9 @@ export class World {
     // It sinks and comes back unevenly, but never flashes: more than three times in a second is dangerous to some
     const uneven = 0.8 + 0.2 * Math.cos(t * 7);
     const ramp = (from: number, to: number): number => clamp((t - from) / (to - from)) ** 2;
-    this.power = t < 2 ? uneven * (1 - ramp(0, 2)) : t < 17 ? 0 : t < 20 ? uneven * ramp(17, 20) : Math.min(1, uneven + (t - 20));
+    this.power = t < 2 ? uneven * (1 - ramp(0, 2)) : t < 12 ? 0 : t < 15 ? uneven * ramp(12, 15) : Math.min(1, uneven + (t - 15));
     // Meanwhile
-    if (before < 9 && t >= 9) for (const { room, depth } of this.sights) if (depth === 9 || (depth > 0 && room.window.side === 0 && room.shape !== 5)) this.slip(room);
+    if (before < 7 && t >= 7) for (const { room, depth } of this.sights) if (depth === 9 || (depth > 0 && room.window.side === 0 && room.shape !== 5)) this.slip(room);
   }
 
   private melt(room: Room, dt: number, hit: Hit, wet: number, shut: boolean, every: number): void {
@@ -642,7 +652,7 @@ export class World {
     const core = what === 5 ? 0 : what === 1 ? 0.55 : 0.32;
     const tall = what === 2 ? 0.9 : what === 1 ? 1.1 : what === 4 ? 1.1 : 2;
     const heat: Heat = {
-      air: 0.12 + this.thaw * 0.5,
+      air: 0.12 + this.thaw * 0.5 + 3 * clamp(1 - ice.left / (0.14 * ice.start)), // the last of it does not hang about
       sun: room.window.side !== 0 ? (a, b, c) => beam(room, a, b, c) * (0.9 + this.thaw * 1.4) : null,
       toSun: toSun(room),
       lamp: room.lamp.w > 0 && !room.lamp.tv ? room.lamp : null,
@@ -749,8 +759,10 @@ export class World {
     const most = (list: number[], least: number, or: number): number => (Math.max(...list) < least ? or : list.indexOf(Math.max(...list)));
     const last = this.mind.winters < 2 ? 0 : this.mind.ice; // the first year it was a tree
     this.mind.ice = most(this.looks.map((x, i) => (i === last ? x * 0.5 : x)), 6, 5);
+    if (this.mind.winters < 2 && this.mind.ice !== 5) this.mind.ice = 4; // the first winter it is somebody
     this.mind.beside = most(this.stays, 6, 1);
     this.looks.fill(0);
+    this.turns = [];
     this.stays.fill(0);
     this.here = opening(false, this.mind);
     this.tide = 0;
@@ -771,7 +783,7 @@ export class World {
       set(3, room.x, room.z, room.facing, room.what);
       set(4, room.form, room.figure, room.branch, room.lights);
       set(5, room.furn.kind === 8 ? 8 : room.furn.kind + (room.furn.kind > 0 ? 0.1 * Math.min(room.times, 4) : 0), room.furn.x, room.furn.z, room.furn.turn);
-      set(6, room.lamp.w * dim * Math.max(this.power, 0.03), /* the wire still glows */ room.lamp.x, room.lamp.y, room.lamp.z);
+      set(6, room.lamp.w * dim * Math.max(this.power, 0.055), /* the wire still glows */ room.lamp.x, room.lamp.y, room.lamp.z);
       set(7, room.ice?.x ?? 0, room.ice?.z ?? 0, room.ice && room.ice.left > 0 ? room.ice.s : 0, k);
       set(8, room.many, room.seed, room.base + room.level, room.param);
       set(9, room.x, room.z, room.puddle, room.weather);

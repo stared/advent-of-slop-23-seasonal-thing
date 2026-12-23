@@ -49,6 +49,7 @@ export type Room = {
   puddle: number;
   trail: [number, number, number, number] | null;
   snow: Snow | null; // the footprints
+  echo: boolean; // it turns as whoever is looking did a moment ago
   ghost: [number, number, number] | null; // x, z, facing: only water shows it
   doors: Door[];
   dice: number;
@@ -99,7 +100,7 @@ const blank = (kind: Kind): Room => ({
   what: 5, x: 0, z: 0, lift: 0, facing: r() * 6, form: 0, figure: 0, branch: 0, lights: 0, many: 0,
   furn: { kind: 0, x: 0, z: 0, turn: 0 },
   lamp: { w: 0, x: 0, y: 2.35, z: 0, tv: false, flicker: false },
-  ice: null, level: -99, weather: 0, puddle: 0, trail: null, snow: null, ghost: null, doors: [], dice: r(), known: 0, gone: 0, visited: false, times: 0, away: false,
+  ice: null, level: -99, weather: 0, puddle: 0, trail: null, snow: null, ghost: null, echo: false, doors: [], dice: r(), known: 0, gone: 0, visited: false, times: 0, away: false,
 });
 
 // Is there anything in the way at this spot
@@ -436,7 +437,7 @@ export const opening = (first: boolean, mind: Mind | null = null): Room => {
   const room = blank('plain');
   Object.assign(room, { w: 2.5, d: 3.4, h: 3.3, cold: 0.85, x: -1.0, z: 0.75, lights: 0.95, form: 1, seed: 0.37 });
   room.what = first ? 0 : again ? ice : pick([1, 2, 4]);
-  if (again && ice === 4) Object.assign(room, { what: 0, form: 0, figure: 1, lights: 1, facing: 0.31 });
+  if (again && ice === 4) Object.assign(room, { what: 0, form: 0, figure: 1, lights: 1, facing: 0.31, echo: true });
   else if (again && ice === 0) Object.assign(room, { form: 0.95, figure: 0.95, lights: 1, facing: 0.31 });
   else if (room.what === 4) Object.assign(room, { form: 0, figure: 0.9 });
   room.window = { side: 1, z: 0, y: 1.85, r: 0.78 };
