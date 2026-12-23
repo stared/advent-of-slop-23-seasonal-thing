@@ -402,7 +402,7 @@ export class World {
         z += (gz / g) * (0.275 - d);
       }
     // Walls, and the ways through them
-    const [sx, sz] = [room.w - 0.32, room.d - 0.32];
+    const [sx, sz] = [room.w - 0.46, room.d - 0.46];
     const inWay = room.doors.find((d) => {
       if (d.side === 4 || d.shut || d.flat || !d.to) return false;
       const p = placeOf(room, d);

@@ -167,8 +167,9 @@ void main() {
   vec2 v = (gl_FragCoord.xy / uRes - 0.5) * vec2(1.0, 0.9);
   c *= 1.0 - smoothstep(0.1, 0.62, dot(v, v) * 1.6) * 0.66;
   // The eye gets used to the dark, slowly and not wholly
-  c *= texelFetch(uEye, ivec2(0), 0).r;
-  c = c * c / (c + 0.13); // the dark stays dark
+  float eye = texelFetch(uEye, ivec2(0), 0).r;
+  c *= eye;
+  c = c * c / (c + mix(0.13, 0.05, smoothstep(3.0, 9.0, eye))); // the dark stays dark, but where there is nothing else one begins to see in it
   c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
   c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
   float n = hash(gl_FragCoord.xy + fract(uTime) * 311.0) + hash(gl_FragCoord.xy * 1.3 - fract(uTime * 1.7) * 173.0) - 1.0;

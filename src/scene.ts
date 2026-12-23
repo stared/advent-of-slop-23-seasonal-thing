@@ -1148,15 +1148,16 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
     // Where snow meets something the surface leans, and is snow all the same
     alb = wallPaint(q, s, n1, n2, SHAPE == 5.0 && n.y > -0.2 && q.y < floorAt(q) + 0.06 ? 1.0 : n.y, gloss, line);
     vec4 fine = tex(SKEW * s * 4.3) * 0.6 + tex(SKEW * s.zxy * 2.1) * 0.4;
-    vec4 grit = tex(SKEW * s * 15.0);
+    vec4 grit = tex(SKEW * s * 15.0), dust = tex(SKEW * s.yzx * 43.0);
+    float touch = 1.0 - smoothstep(0.35, 1.6, t); // what is only seen from as near as this
     float close = 1.0 - smoothstep(0.8, 4.0, t);
     float even = SKIN == 1.0 ? 0.3 : SHAPE == 5.0 ? 0.4 : 1.0; // tiles are smooth
     float pool = n.y > 0.7 && SHAPE != 5.0 ? wetness(q) : 0.0;
 #ifndef LIGHT
-    n = normalize(n + ((fine.xyz - 0.5) * 0.34 + (grit.xyz - 0.5) * 0.3 * close) * even * (1.0 - 0.94 * pool));
+    n = normalize(n + ((fine.xyz - 0.5) * 0.34 + (grit.xyz - 0.5) * 0.3 * close + (dust.xyz - 0.5) * 0.5 * touch) * even * (1.0 - 0.94 * pool));
     n = normalize(n - rd * max(dot(n, rd) + 0.05, 0.0)); // still towards the eye
 #endif
-    alb *= mix(1.0, (0.6 + 0.8 * fine.w) * (1.0 + (grit.w - 0.5) * 0.9 * close), even);
+    alb *= mix(1.0, (0.6 + 0.8 * fine.w) * (1.0 + (grit.w - 0.5) * 0.9 * close) * (1.0 + (dust.w - 0.5) * 1.3 * touch) * (1.0 - 0.55 * touch * smoothstep(0.62, 0.72, grit.y)), even);
     gloss *= mix(1.0, smoothstep(0.35, 0.6, n1.w + 0.3 * (fine.x - 0.5)) * 1.6, even);
     alb = mix(alb, vec3(0.085, 0.07, 0.062) * (0.4 + 1.2 * fine.w), GROWN * 0.85);
     gloss = mix(gloss, 0.75, GROWN);
