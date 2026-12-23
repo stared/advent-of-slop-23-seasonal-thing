@@ -87,18 +87,30 @@ float fir(vec3 p, float g) {
   return d * 0.6;
 }
 
+float hair; // set by figure(): below zero where it is hair
 float figure(vec3 p, float g, float wrong) {
   float up = clamp(p.y / 1.4, 0.0, 1.0);
   p.x -= (sin(uTime * 0.35) * 0.02 + uLean) * up * up;
-  float fold = sin(atan(p.z, p.x) * 9.0 + p.y * 1.5) * 0.012 * (1.0 - up);
-  float d = length(vec3(p.x, p.y - clamp(p.y, 0.0, 1.3), p.z * 1.45)) - mix(0.27, 0.135, smoothstep(0.0, 0.75, up)) - fold;
+  p.z -= 0.07 * up * up * up;                       // stooped
+  p.y += p.x * 0.09 * up;                           // one shoulder lower
+  vec4 cloth = tex(vec3(p.x * 1.5, p.y * 0.22, p.z * 1.5) + 0.2), strand = tex(vec3(p.x * 5.0, p.y * 0.35, p.z * 5.0));
+  float fold = (cloth.x - 0.5) * mix(0.16, 0.05, up) + (strand.y - 0.5) * 0.02;
+  float d = length(vec3(p.x, p.y - clamp(p.y, 0.0, 1.26), p.z * 1.4)) - mix(0.25, 0.145, smoothstep(0.0, 0.8, up)) - fold;
   vec3 q = vec3(abs(p.x), p.y, p.z);
-  d = smin(d, rod(q, vec3(0, 1.38, 0), vec3(0.19, 1.33, 0), 0.062), 0.1);
-  d = smin(d, rod(q, vec3(0.225, 1.31, 0), vec3(0.25 + wrong * 0.12, 0.98 - wrong * 0.2, 0.02), 0.042), 0.05);
-  d = smin(d, rod(q, vec3(0.25 + wrong * 0.12, 0.98 - wrong * 0.2, 0.02), vec3(0.235 + wrong * 0.05, 0.64 - wrong * 0.5, 0.07), 0.03), 0.03);
-  d = smin(d, rod(p, vec3(0, 1.38, 0), vec3(0.01, 1.47, 0.03), 0.062), 0.09);
-  d = smin(d, length((p - vec3(0.015, 1.545 + wrong * 0.05, 0.05)) * vec3(1.05, 0.84, 0.9)) - 0.1, 0.07);
-  return d * 0.8 + (1.0 - g) * (1.0 - g) * 0.3;
+  float low = p.x > 0.0 ? 0.0 : 0.05 + wrong * 0.3;  // the arms are not the same
+  d = smin(d, rod(q, vec3(0, 1.36, 0), vec3(0.165, 1.31, 0.01), 0.066), 0.12);
+  float arm = rod(q, vec3(0.195, 1.28, 0.01), vec3(0.225, 0.99 - low * 0.4, 0.0), 0.05) - fold * 0.35;
+  arm = smin(arm, rod(q, vec3(0.225, 0.99 - low * 0.4, 0.0), vec3(0.2, 0.74 - low, 0.05), 0.041) - fold * 0.35, 0.05);
+  arm = smin(arm, rod(q, vec3(0.2, 0.72 - low, 0.055), vec3(0.19, 0.6 - low * 1.4, 0.07), 0.02), 0.03);
+  d = smin(d, arm, 0.035);
+  float h = length((p - vec3(0.012, 1.53, 0.07)) * vec3(1.08, 0.86, 0.92)) - 0.098;
+  vec3 b = p - vec3(0.0, 0.0, -0.045);
+  float fall = clamp((1.56 - b.y) / 0.52, 0.0, 1.0);  // it hangs down the back
+  float hang = length(vec3(b.x * 0.9, b.y - clamp(b.y, 1.04, 1.52), b.z * 1.5)) - mix(0.088, 0.115, fall) * (1.0 - 0.45 * smoothstep(0.7, 1.0, fall));
+  h = smin(h, hang, 0.05) - (strand.x - 0.5) * 0.045 - (cloth.y - 0.5) * 0.03;
+  hair = h - d;
+  d = smin(d, h, 0.025);
+  return d * 0.72 + (1.0 - g) * (1.0 - g) * 0.3;
 }
 
 // It starts from where the shoulders would be.
@@ -168,13 +180,16 @@ float furniture(vec3 p, int c) {
   }
   if (kind < 2.5) { // iron bed
     vec3 q = vec3(abs(p.x), p.y, p.z);
+    vec4 crease = tex(p * vec3(1.1, 0.3, 0.8) + where);
     float d = box(p - vec3(0, 0.42, 0), vec3(0.4, 0.06, 0.92)) - 0.05;
+    d = smin(d, length((p - vec3(0, 0.54, -0.68)) * vec3(0.8, 1.9, 1.2)) * 0.5 - 0.1, 0.09);
+    d = (d - 0.05 * (crease.x - 0.4) * smoothstep(0.35, 0.5, p.y)) * 0.85;
     vec3 e = vec3(p.x, p.y, abs(p.z) - 0.98);
     d = min(d, rod(vec3(abs(e.x), e.yz), vec3(0.42, 0, 0), vec3(0.42, 1.0, 0), 0.022));
     d = min(d, rod(e, vec3(-0.42, 1.0, 0), vec3(0.42, 1.0, 0), 0.02));
     float bar = clamp(round(e.x / 0.14), -2.0, 2.0) * 0.14;
     d = min(d, rod(e, vec3(bar, 0.45, 0), vec3(bar, 1.0, 0), 0.01));
-    return min(d, length((p - vec3(0, 0.56, -0.68)) * vec3(0.8, 2.0, 1.2)) * 0.5 - 0.12);
+    return d;
   }
   // table, and a cup on it
   float d = box(p - vec3(0, 0.74, 0), vec3(0.5, 0.02, 0.34));
@@ -333,9 +348,9 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
     for (float k = 0.0; k < 3.0; k++) {
       float u = o.x * (11.0 + k * 5.3) + k * 3.7;
       float id = floor(u), r1 = hash(id + k * 31.0);
-      float tall = (0.05 + 0.2 * r1 * r1) * grove * step(0.3, hash(id * 3.0 + k));
+      float tall = (0.08 + 0.3 * r1 * r1) * grove * step(0.3, hash(id * 3.0 + k));
       float up = (o.y - ridge) / max(tall, 0.001);
-      float wide = (1.0 - up) * (0.2 + 0.16 * abs(fract(up * 7.0 + r1) - 0.5) + 0.1 * r1);
+      float wide = (1.0 - up) * (0.1 + 0.2 * abs(fract(up * 6.0 + r1) - 0.5) + 0.08 * r1);
       trees = max(trees, step(up, 1.0) * step(0.005, tall) * smoothstep(0.05, -0.05, abs(fract(u) - 0.5 + 0.16 * (r1 - 0.5)) - wide) * (0.65 + 0.35 * step(k, 0.5)));
     }
     trees *= step(ridge, o.y);
@@ -352,7 +367,9 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
   }
 
   vec3 n = normal(p, 0.004 + 0.002 * t);
+  hair = 1.0;
   float dT = thing(q, c);
+  float isHair = smoothstep(0.012, -0.012, hair);
   float lamp = uB[c].w * smoothstep(0.1, 0.6, uB[c].x);
   float lights = tip;
   float dI = iceBlock(q, c), dF = furniture(q, c), dR = shell(q, c, q.z);
@@ -365,9 +382,9 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
 
   if (block) { alb = vec3(0.5, 0.62, 0.68); gloss = 1.0; icy = 1.0; }
   else if (dT < dF && dT < 0.012 + 0.002 * t) {
-    alb = mix(vec3(0.035, 0.04, 0.032), vec3(0.04, 0.036, 0.035), uB[c].y);
+    alb = mix(vec3(0.035, 0.04, 0.032), mix(vec3(0.12, 0.112, 0.1), vec3(0.016, 0.013, 0.012), isHair), uB[c].y);
     alb = mix(alb, vec3(0.12, 0.05, 0.045), uB[c].z * 0.7) * (0.5 + n2.x);
-    gloss = 0.35 + 0.4 * uB[c].z;
+    gloss = 0.35 + 0.4 * uB[c].z * (1.0 - uB[c].y) + 0.35 * isHair;
   } else if (dF < 0.012 + 0.002 * t) { alb = uC[c].y == 2.0 && q.y > 0.4 && q.y < 0.7 ? vec3(0.34, 0.33, 0.29) : vec3(0.12, 0.09, 0.07); alb *= 0.5 + n2.y; }
   else {
     wall = true;
@@ -454,7 +471,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
   // Under the water line: light moving on things
   if (q.y < uWater) {
     float a = tex(vec3(q.xz * 0.35 + uTime * 0.02, uTime * 0.03)).x, b = tex(vec3(q.zx * 0.41 - uTime * 0.016, 0.4 + uTime * 0.021)).y;
-    col *= 0.75 + 1.7 * smoothstep(0.045, 0.0, abs(a - b));
+    col *= 0.8 + 1.1 * pow(smoothstep(0.09, 0.0, abs(a - b)), 3.0);
   }
   return col;
 }
