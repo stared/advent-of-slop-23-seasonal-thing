@@ -43,6 +43,31 @@ canvas.inside {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.ember {
+  position: fixed;
+  top: 44%;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  margin: -3px;
+  border-radius: 50%;
+  background: #ffb066;
+  box-shadow: 0 0 14px 4px #a04a12, 0 0 70px 24px #3a1604;
+  animation: ember 2.6s ease-in-out infinite alternate;
+  transition: opacity 2.5s;
+}
+.ember.out {
+  opacity: 0;
+  animation: none;
+}
+@keyframes ember {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 0.8;
+  }
+}
 .still {
   position: fixed;
   inset: 0;

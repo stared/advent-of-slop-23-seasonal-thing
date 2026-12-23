@@ -1,23 +1,34 @@
 // Plain WebGL2: programs, a block of noise, and textures to draw into.
 
-export const program = (gl: WebGL2RenderingContext, vertex: string, fragment: string) => {
-  const made = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
-    const shader = gl.createShader(type);
-    if (shader === null) throw new Error('No shader');
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) ?? 'Shader');
-    gl.attachShader(made, shader);
-  }
-  gl.linkProgram(made);
-  if (!gl.getProgramParameter(made, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(made) ?? 'Link');
-  const places = new Map<string, WebGLUniformLocation | null>();
-  const at = (name: string): WebGLUniformLocation | null => {
-    if (!places.has(name)) places.set(name, gl.getUniformLocation(made, name));
-    return places.get(name) ?? null;
-  };
-  return { use: () => gl.useProgram(made), at };
+type Program = { use: () => void; at: (name: string) => WebGLUniformLocation | null };
+
+// All at once and, where the browser can, without holding up the page
+export const programs = async (gl: WebGL2RenderingContext, vertex: string, fragments: string[]): Promise<Program[]> => {
+  const parallel = gl.getExtension('KHR_parallel_shader_compile');
+  const begun = fragments.map((fragment) => {
+    const made = gl.createProgram();
+    const shaders = ([[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const).map(([type, source]) => {
+      const shader = gl.createShader(type) as WebGLShader;
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(made, shader);
+      return shader;
+    });
+    gl.linkProgram(made);
+    return { made, shaders };
+  });
+  while (parallel && !gl.isContextLost() && !begun.every(({ made }) => gl.getProgramParameter(made, parallel.COMPLETION_STATUS_KHR) as boolean))
+    await new Promise((done) => setTimeout(done, 40));
+  return begun.map(({ made, shaders }) => {
+    if (!gl.getProgramParameter(made, gl.LINK_STATUS)) throw new Error([...shaders.map((s) => gl.getShaderInfoLog(s)), gl.getProgramInfoLog(made)].filter(Boolean).join('\n') || 'Link');
+    for (const shader of shaders) gl.deleteShader(shader);
+    const places = new Map<string, WebGLUniformLocation | null>();
+    const at = (name: string): WebGLUniformLocation | null => {
+      if (!places.has(name)) places.set(name, gl.getUniformLocation(made, name));
+      return places.get(name) ?? null;
+    };
+    return { use: () => gl.useProgram(made), at };
+  });
 };
 
 // Smooth noise that repeats, four different channels, each stretched to fill 0 to 1.

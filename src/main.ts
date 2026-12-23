@@ -1,4 +1,4 @@
-import { drop, noise, program, target, type Target } from './gl';
+import { drop, noise, programs, target, type Target } from './gl';
 import { clamp, dwell, keep, remember } from './mind';
 import { GX, GY, GZ, type Ice } from './ice';
 import { adapt, gather, join, print, settle, share, vertex } from './passes';
@@ -33,17 +33,16 @@ const season = (t: number): [Vec, Vec, Vec] => {
   return [blend(a[1], b[1]), blend(a[2], b[2]), blend(a[3], b[3])];
 };
 
-const start = (gl: WebGL2RenderingContext): void => {
-  app.append(canvas);
-  const place = program(gl, vertex, scene);
-  const walk = program(gl, vertex, paths);
-  const rest = program(gl, vertex, settle);
-  const recall = program(gl, vertex, gather);
-  const spread = program(gl, vertex, share);
-  const whole = program(gl, vertex, join);
-  const widen = program(gl, vertex, adapt);
+const start = async (gl: WebGL2RenderingContext): Promise<void> => {
+  // Until there is a picture, something that still glows
+  const ember = document.createElement('div');
+  ember.className = 'ember';
+  app.append(canvas, ember);
+  await new Promise((done) => setTimeout(done, 60)); // so that it is seen
+  type All = Awaited<ReturnType<typeof programs>>;
+  type One = All[number];
+  const [place, walk, rest, recall, spread, whole, widen, show] = (await programs(gl, vertex, [scene, paths, settle, gather, share, join, adapt, print])) as [One, One, One, One, One, One, One, One];
   let [pupil, pupil0] = [target(gl, 1, 1), target(gl, 1, 1)];
-  const show = program(gl, vertex, print);
   gl.bindVertexArray(gl.createVertexArray());
   const grainOf = noise(gl);
 
@@ -202,6 +201,7 @@ const start = (gl: WebGL2RenderingContext): void => {
     last = stamp;
     clock += dt;
     frame++;
+    if (frame === 4) ember.classList.add('out');
     // A slower machine gets a softer picture, not a slower one.
     if (real < 0.25) slow += (real - slow) * 0.02; // about a second of it
     kept += real;
@@ -544,6 +544,11 @@ const start = (gl: WebGL2RenderingContext): void => {
 };
 
 const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
-if (gl && (gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float'))) start(gl);
+if (gl && (gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float')))
+  start(gl).catch((error: unknown) => {
+    console.error(error);
+    app.replaceChildren();
+    app.classList.add('still');
+  });
 else app.classList.add('still'); // no WebGL2: one picture of it, see style.css
 canvas.addEventListener('webglcontextlost', () => location.reload());
