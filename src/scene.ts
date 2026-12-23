@@ -1346,12 +1346,18 @@ void main() {
         float when = fract(uTime * 0.9 + hash(dot(id, vec2(1.0, 57.0)) + i)), r = length(fract(g) - 0.5);
         drop_ += normalize(fract(g) - 0.501) * smoothstep(0.06, 0.0, abs(r - when * 0.5)) * (1.0 - when) * 0.35;
       }
+      // Of ripples smaller than a pixel nothing is left but their middle, which is flat
+      float foot = tw / (uRes.y * uZoom * max(abs(dw.y), 0.02));
+      drop_ *= 1.0 - smoothstep(0.008, 0.035, foot); b *= 1.0 - smoothstep(0.012, 0.05, foot); a.xy *= 1.0 - 0.85 * smoothstep(0.03, 0.12, foot);
       // Ripples too small to see spread what is reflected, the more the further it is
       vec2 fine = (vec2(rnd(), rnd()) + vec2(rnd(), rnd()) - 1.0) * (0.004 + 0.012 * uThaw) * clamp(-dw.y * 2.5 - 0.15, 0.0, 1.0); // seen along the water it would only glitter
       vec3 up = normalize(vec3((a.x + b.x * 0.5) * calm + drop_.x + fine.x, 1.0, (a.y + b.y * 0.5) * calm + drop_.y + fine.y));
       if (!under) {
         vec3 clear = exp(-(t - tw) * vec3(1.5, 0.85, 0.95));
-        col = mix(murk, col, clear); skin *= clear;
+        // It has no light of its own: only what comes in by the window, or from the lamp, and near it
+        vec3 q = pw - vec3(0, BASE, 0), hang = q - LAMP.yzw;
+        float day = SHAPE == 5.0 ? 1.0 : WIN.x != 0.0 ? 0.25 + 0.75 * exp(-0.3 * dot(q.xz - vec2(WIN.x * W * 0.3, WIN.y), q.xz - vec2(WIN.x * W * 0.3, WIN.y))) : 0.07;
+        col = mix(murk * day + lampColour() * LAMP.x * vec3(0.02, 0.024, 0.016) / (0.6 + dot(hang, hang)), col, clear); skin *= clear;
         rd = reflect(dw, up); p = pw + vec3(0, 0.012, 0);
         rd.y = abs(rd.y) + 0.004;
         second = 0.04 + 0.96 * pow(1.0 - clamp(dot(up, -dw), 0.0, 1.0), 4.0);
