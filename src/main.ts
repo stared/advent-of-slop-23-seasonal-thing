@@ -1,9 +1,11 @@
 import { drop, noise, program, target, type Target } from './gl';
 import { clamp, dwell, keep, remember } from './mind';
-import { CELLS, print, gather, join, paths, scene, share, settle, vertex } from './shader';
+import { GX, GY, GZ, type Ice } from './ice';
+import { adapt, gather, join, print, settle, share, vertex } from './passes';
+import { COLUMNS, paths, scene, SLOTS } from './scene';
 import { hint } from './hint';
 import { Sound } from './sound';
-import { L, World, type Room } from './world';
+import { back, go, type Room, type Way, World } from './world';
 
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
@@ -16,8 +18,8 @@ type Key = [number, Vec, Vec, Vec];
 const seasons: Key[] = [
   [0, [0.5, 0.72, 0.95], [0.085, 0.12, 0.15], [0.03, 0.042, 0.055]],
   [0.2, [0.8, 0.82, 0.78], [0.16, 0.16, 0.14], [0.034, 0.038, 0.042]],
-  [0.42, [1.25, 0.88, 0.42], [0.26, 0.17, 0.075], [0.036, 0.034, 0.028]],
-  [0.6, [0.75, 0.88, 0.32], [0.12, 0.16, 0.06], [0.024, 0.034, 0.022]],
+  [0.42, [1.2, 0.9, 0.52], [0.26, 0.17, 0.075], [0.036, 0.034, 0.028]],
+  [0.6, [0.78, 0.84, 0.46], [0.12, 0.16, 0.06], [0.026, 0.032, 0.022]],
   [0.76, [1.5, 0.42, 0.12], [0.3, 0.08, 0.028], [0.034, 0.022, 0.022]],
   [0.92, [0.2, 0.62, 0.6], [0.035, 0.12, 0.12], [0.012, 0.032, 0.034]],
   [1, [0.1, 0.36, 0.42], [0.012, 0.055, 0.065], [0.006, 0.018, 0.022]],
@@ -38,19 +40,34 @@ const start = (gl: WebGL2RenderingContext): void => {
   const recall = program(gl, vertex, gather);
   const spread = program(gl, vertex, share);
   const whole = program(gl, vertex, join);
+  const widen = program(gl, vertex, adapt);
+  let [pupil, pupil0] = [target(gl, 1, 1), target(gl, 1, 1)];
   const show = program(gl, vertex, print);
   gl.bindVertexArray(gl.createVertexArray());
   const grainOf = noise(gl);
 
   const mind = remember();
   const world = new World(mind, mind.visits === 0);
+  // What is said of each room, and the ice in it
+  const facts = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, facts);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, COLUMNS, SLOTS);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  const frozen = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_3D, frozen);
+  gl.texStorage3D(gl.TEXTURE_3D, 1, gl.R16F, GX, GY, GZ * SLOTS);
+  for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, side, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  const drawn: { ice: Ice | null; version: number }[] = Array.from({ length: SLOTS }, () => ({ ice: null, version: -1 }));
   mind.visits++;
   keep(mind);
-  if (import.meta.env.DEV) Object.assign(window, { place: { mind, world, eye: () => eye, scale: () => scale } });
+  if (import.meta.env.DEV) Object.assign(window, { place: { mind, world, eye: () => eye, scale: () => scale, ms: () => slow * 1000 } });
 
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.35 : 1;
   // turn and tilt are where one means to look; yaw and pitch follow at once, but not abruptly.
-  const eye = { x: 0, y: 1.6, z: 0.4, yaw: 0, pitch: 0, turn: innerWidth < innerHeight ? 0.42 : 0, tilt: -0.03, vx: 0, vz: 0, push: 0, walked: 0 };
+  const eye = { x: 0, y: 1.6, z: -2.4, yaw: 0, pitch: 0, turn: innerWidth < innerHeight ? 0.42 : 0, tilt: -0.03, vx: 0, vz: 0, push: 0, walked: 0 };
   const held = new Set<string>();
   let pressed = 0; // when the mouse button went down, 0 if it is up
   // Fingers: one that began on the left walks, any other looks.
@@ -117,11 +134,10 @@ const start = (gl: WebGL2RenderingContext): void => {
     if (document.hidden) return;
     // It went on without you.
     lid = 1;
-    world.slip(Math.floor(eye.z / L));
-    world.slip(Math.floor(eye.z / L) + 1);
+    for (const { room } of world.sights) world.slip(room);
   });
 
-  let scale = Math.min(1, 960 / (innerWidth * Math.min(devicePixelRatio, 2)));
+  let scale = Math.min(1, 1120 / (innerWidth * Math.min(devicePixelRatio, 2)));
   let now: Target | null = null;
   let then: Target | null = null;
   let mixed: Target | null = null;
@@ -151,7 +167,8 @@ const start = (gl: WebGL2RenderingContext): void => {
   let clock = 0;
   let steady = 0;
   let stare = 0;
-  let wasOn: number | null = null;
+  let wasOn: Room | null = null;
+  let entry = { x: 0, z: -9, at: -99 }; // the door one came by
   let onFor = 0;
   let blink = 0; // seconds left of a blink
   let nextBlink = 11;
@@ -160,7 +177,7 @@ const start = (gl: WebGL2RenderingContext): void => {
   let drowned = 0;
   let passing = 40;
   let old: Vec = [0, 0, 1];
-  let floor = 0; // where the bend had the floor, a moment ago
+  let floor = 0;
   let speed = 0;
   let lean = 0;
   let before = { cam: [0, 1.6, 0], look: [1, 0, 0, 0, 1, 0, 0, 0, 1] }; // the camera of the last picture
@@ -173,11 +190,11 @@ const start = (gl: WebGL2RenderingContext): void => {
     clock += dt;
     frame++;
     // A slower machine gets a softer picture, not a slower one.
-    slow = real > 0.03 && real < 0.5 ? slow + 1 : Math.max(0, slow - 0.5);
-    if (clock < 1.5) slow = 0;
-    if (slow > 24 && scale > 0.22) {
-      scale *= 0.8;
-      slow = 0;
+    if (real < 0.25) slow += (real - slow) * 0.02; // about a second of it
+    if (clock < 2.5) slow = 0.016;
+    if (slow > 0.0245 && scale > 0.22 && !(import.meta.env.DEV && 'steady' in window)) {
+      scale *= 0.85;
+      slow = 0.016;
       size();
     }
 
@@ -202,27 +219,16 @@ const start = (gl: WebGL2RenderingContext): void => {
     speed += (turned / dt - speed) * (1 - Math.exp(-dt * 4));
     steady = speed < 0.12 ? steady + dt : 0;
 
-    const toThing = (room: Room): { angle: number; far: number } => {
-      const mid = (room.id + 0.5) * L;
-      const v = [room.x + world.bend(mid + room.z) - eye.x, 1.05 - eye.y, mid + room.z - eye.z] as const;
-      const far = Math.hypot(...v);
-      return { angle: Math.acos(clamp((v[0] * gaze[0] + v[1] * gaze[1] * 0.4 + v[2] * gaze[2]) / far, -1, 1)), far };
-    };
-    const here = Math.floor(eye.z / L);
-    // Another room is only seen through its doors.
-    const visible = (room: Room): boolean => {
-      if (room.id === here) return true;
-      const door = (room.id > here ? here + 1 : here) * L;
-      const z = (room.id + 0.5) * L + room.z;
-      const t = (door - eye.z) / (z - eye.z);
-      const x = eye.x + (room.x + world.bend(z) - eye.x) * t - world.bend(door);
-      return Math.abs(x) < 0.68 + 0.7 * t;
-    };
-    let looked: number | null = null;
-    for (const id of [here, here + Math.sign(gaze[2])]) {
-      const { angle, far } = toThing(world.room(id));
-      if (looked === null && angle < Math.atan(0.75 / far) + (id === here ? 0.09 : 0.02) && visible(world.room(id)) && world.room(id).what !== 5) looked = id;
+    world.look(eye, gaze, Math.atan((0.5 * wide) / zoom) + 0.12);
+    let looked: Room | null = null;
+    let thing = { angle: 3, far: 99 };
+    for (const s of world.sights) {
+      if (s.depth > 2 || s.room.what === 5) continue;
+      const { angle, far, open } = world.toThing(s, eye, gaze);
+      if (s.depth === 0) thing = { angle, far };
+      if (looked === null && open && far < 10 && angle < Math.atan(0.75 / far) + (s.depth === 0 ? 0.09 : 0.02)) looked = s.room;
     }
+    const hit = world.cast(eye, gaze);
 
     lean += (clamp((-swing / dt) * 0.12, -0.17, 0.17) - lean) * (1 - Math.exp(-dt * 0.55));
 
@@ -242,27 +248,27 @@ const start = (gl: WebGL2RenderingContext): void => {
     lid += (goal - lid) * (1 - Math.exp(-dt * (blink > 0 ? 26 : ending ? 0.8 : goal ? 7 : frame < 400 ? 0.7 : 2.4)));
     if (blink > 0 && lid > 0.9 && !slipped) {
       slipped = true;
-      world.slip(here);
-      if (looked !== null && looked !== here) world.slip(looked);
+      world.slip(world.here);
+      if (looked !== null && looked !== world.here) world.slip(looked);
     }
     if (shut) {
       shutFor += dt;
     } else {
       if (shutFor > 1.2) {
-        world.slip(here);
-        world.slip(here + 1);
+        for (const { room } of world.sights) world.slip(room);
         sound?.shift();
       }
       shutFor = 0;
     }
 
     // Being
-    const behind = Math.cos(eye.yaw) < -0.2;
+    const [bx, bz] = [entry.x - eye.x, entry.z - eye.z];
+    const behind = clock - entry.at > 1.5 && clock - entry.at < 30 && (bx * gaze[0] + bz * gaze[2]) / Math.max(0.1, Math.hypot(bx, bz)) > 0.86;
     dwell(mind, { dt, speed, on: looked !== null, flinch: wasOn !== null && looked === null && speed > 1.3, behind, shut, steady });
     wasOn = looked;
     const still = clamp((steady - 1) / 6);
     stare += ((looked !== null || steady > 6 ? still * mind.seen : 0) - stare) * (1 - Math.exp(-dt * (speed > 0.4 ? 3 : 0.25)));
-    world.thaw = clamp(world.thaw + (dt / 300) * (shut ? 3 : looked !== null ? 1.5 : 1));
+    world.thaw = clamp(world.thaw + (dt / 420) * (shut ? 3 : looked !== null ? 1.5 : 1));
     if (world.thaw >= 1) drowned += dt;
     if (ending && lid > 0.985 && drowned > 33) {
       drowned = 0;
@@ -272,22 +278,12 @@ const start = (gl: WebGL2RenderingContext): void => {
       keep(mind);
       frame = 0;
     }
-    world.live(dt, eye, looked, (room) => toThing(room).angle < 0.9 && visible(room), shut);
+    world.live(dt, eye, gaze, looked, hit, shut);
+    for (const fall of world.falls.splice(0)) sound?.fall(fall.size, fall.room === world.here ? 1 : 0.35);
     if (frame % 600 === 0) keep(mind);
 
     // Whatever the eye rests on begins to grow.
-    if (looked === null && steady > 0.7 && !shut) {
-      const x = eye.x - world.bend(eye.z);
-      const { wide: W, high: H } = world.room(here);
-      const reach = Math.min(
-        gaze[0] !== 0 ? (Math.sign(gaze[0]) * W - x) / gaze[0] : 99,
-        gaze[1] > 0 ? (H - eye.y) / gaze[1] : eye.y / Math.max(-gaze[1], 1e-4),
-        gaze[2] > 0 ? ((here + 1) * L - 0.16 - eye.z) / gaze[2] : (here * L + 0.16 - eye.z) / Math.min(gaze[2], -1e-4),
-      );
-      const at = { x: x + gaze[0] * reach, y: eye.y + gaze[1] * reach, z: eye.z + gaze[2] * reach };
-      const door = Math.abs(at.x) < 0.68 && at.y < 2.28 && Math.abs(at.z - Math.round(at.z / L) * L) < 0.3;
-      if (reach > 0 && !door) world.touch(at, dt);
-    }
+    if (looked === null && steady > 0.7 && !shut && hit.what === 'wall' && hit.far < 7) world.touch(hit.room, hit, dt);
 
     // Walking
     const on = (...codes: string[]): number => (codes.some((code) => held.has(code)) ? 1 : 0);
@@ -299,32 +295,56 @@ const start = (gl: WebGL2RenderingContext): void => {
         across += clamp((f.x - f.x0) / 55, -1, 1);
       }
     eye.push *= Math.exp(-dt * 3);
-    const pace = (1.55 * (on('ShiftLeft', 'ShiftRight') ? 1.6 : 1) * (shut ? 0 : 1) * (1 - 0.45 * clamp(world.water))) / Math.max(1, Math.hypot(ahead, across));
+    const pace = (1.55 * (on('ShiftLeft', 'ShiftRight') ? 1.6 : 1) * (shut ? 0 : 1) * (1 - 0.45 * clamp(world.water - world.here.base))) / Math.max(1, Math.hypot(ahead, across));
     const grip = 1 - Math.exp(-dt * 9);
     eye.vx += ((-Math.sin(eye.yaw) * ahead + Math.cos(eye.yaw) * across) * pace - eye.vx) * grip;
     eye.vz += ((Math.cos(eye.yaw) * ahead + Math.sin(eye.yaw) * across) * pace - eye.vz) * grip;
-    // The floor moves too, when the rooms bend
-    eye.x += world.bend(eye.z) - floor;
-    const next = world.stand(eye, { x: eye.x + eye.vx * dt, z: eye.z + eye.vz * dt });
-    eye.walked += Math.hypot(next.x - eye.x, next.z - eye.z);
-    Object.assign(eye, next);
-    floor = world.bend(eye.z);
+    const was = { x: eye.x, z: eye.z };
+    const way: Way | null = world.move(eye, eye.vx * dt, eye.vz * dt);
+    if (way) {
+      // The same step, in the space of the other room
+      const a = (way.turn * Math.PI) / 2;
+      const turnOf = (v: number[]): number[] => {
+        const [x, z] = go({ turn: way.turn, x: 0, z: 0 }, v[0] ?? 0, v[2] ?? 0);
+        return [x, v[1] ?? 0, z];
+      };
+      eye.turn += a;
+      eye.yaw += a;
+      [eye.vx, eye.vz] = go({ turn: way.turn, x: 0, z: 0 }, eye.vx, eye.vz);
+      const [cx, cz] = go(way, before.cam[0] ?? 0, before.cam[2] ?? 0);
+      before = { cam: [cx, before.cam[1] ?? 0, cz], look: [0, 3, 6].flatMap((i) => turnOf(before.look.slice(i, i + 3))) };
+      for (const v of [forward, right, up]) Object.assign(v, turnOf(v));
+      [was.x, was.z] = go(way, was.x, was.z);
+      entry = { x: eye.x, z: eye.z, at: clock };
+      world.look(eye, forward, Math.atan((0.5 * wide) / zoom) + 0.12);
+    }
+    eye.walked += Math.hypot(eye.x - was.x, eye.z - was.z);
     guide.toggle(eye.walked < 0.8 && clock > 2.5);
 
-    eye.y = 1.6 + Math.sin(eye.walked * 4.4) * 0.02 * calm + (world.water > 1.6 ? Math.sin(clock * 0.5) * 0.04 : 0);
+    floor += (world.ground(eye) - floor) * (1 - Math.exp(-dt * 9));
+    const wet = world.water - world.here.base;
+    eye.y = floor + 1.6 + Math.sin(eye.walked * 4.4) * 0.02 * calm + (wet > 1.6 ? Math.sin(clock * 0.5) * 0.04 : 0);
 
     passing -= dt;
     if (passing < -7) passing = 24 + Math.random() * 50;
-    const { angle, far } = toThing(world.room(here));
-    const near = clamp(1 - far / 4) * (0.5 + 0.5 * clamp(1.5 - angle));
-    const under = eye.y < world.water;
+    const near = clamp(1 - thing.far / 4) * (0.5 + 0.5 * clamp(1.5 - thing.angle));
+    const under = eye.y < world.levelIn(world.here);
     sound?.hear({ thaw: world.thaw, near, under, shut, stare, mind });
 
     // Drawing
     if (!now || !then || !mixed || !seen || !seen0 || !known || !known0 || !spare || !rays) return;
-    const base = here - 3;
-    const { a: ra, b: rb, c: rc, spots, other, many, size: sizes, what } = world.pack(base);
-    const [sky, distant, around] = season(world.thaw);
+    const { data, spots, spotIn } = world.pack();
+    const [sky, , around] = season(world.thaw);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, facts);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, COLUMNS, SLOTS, gl.RGBA, gl.FLOAT, data);
+    gl.bindTexture(gl.TEXTURE_3D, frozen);
+    world.sights.forEach(({ room: { ice } }, i) => {
+      const has = drawn[i];
+      if (!ice || !has || (has.ice === ice && has.version === ice.version)) return;
+      gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, i * GZ, GX, GY, GZ, gl.RED, gl.FLOAT, ice.far);
+      Object.assign(has, { ice, version: ice.version });
+    });
     gl.viewport(0, 0, now.width, now.height);
     const [width, height] = [now.width, now.height];
     const part = [[0, 0], [1, 1], [2, 0], [0, 1], [1, 0], [2, 1]][frame % 6] as [number, number];
@@ -334,6 +354,10 @@ const start = (gl: WebGL2RenderingContext): void => {
       by.use();
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_3D, grainOf);
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_3D, frozen);
+      gl.activeTexture(gl.TEXTURE5);
+      gl.bindTexture(gl.TEXTURE_2D, facts);
       gl.uniform1i(by.at('uNoise'), 0);
       gl.uniform2f(by.at('uRes'), width, height);
       const one = (name: string, v: number): void => gl.uniform1f(by.at(name), v);
@@ -342,24 +366,17 @@ const start = (gl: WebGL2RenderingContext): void => {
       one('uZoom', zoom);
       one('uThaw', world.thaw);
       one('uWater', world.water);
-      one('uBend', world.crooked);
       one('uPass', passing < 0 ? -2.4 - passing * 0.7 : 9);
       gl.uniform3f(by.at('uCam'), eye.x, eye.y, eye.z);
       gl.uniformMatrix3fv(by.at('uLook'), false, [...right, ...up, ...forward]);
       gl.uniform3fv(by.at('uSky'), sky);
-      gl.uniform3fv(by.at('uFar'), distant);
       gl.uniform3fv(by.at('uNear'), around);
-      gl.uniform1i(by.at('uBase'), base);
-      gl.uniform4fv(by.at('uA'), ra);
-      gl.uniform4fv(by.at('uB'), rb);
-      gl.uniform4fv(by.at('uC'), rc);
       gl.uniform4fv(by.at('uSpot'), spots);
-      gl.uniform1fv(by.at('uOther'), other);
-      gl.uniform1fv(by.at('uMany'), many);
-      gl.uniform2fv(by.at('uSize'), sizes);
-      gl.uniform1fv(by.at('uWhat'), what);
+      gl.uniform1fv(by.at('uSpotIn'), spotIn);
+      gl.uniform1i(by.at('uIce'), 4);
+      gl.uniform1i(by.at('uData'), 5);
       one('uLean', lean);
-      one('uLoose', clamp((world.water - 1.5) / 1.4) ** 2);
+      one('uLoose', clamp((world.water - world.here.base - 1.5) / 1.4) ** 2);
       gl.uniform2i(by.at('uPart'), ...part);
       gl.uniform1i(by.at('uBounces'), 2);
       gl.uniform1i(by.at('uDeep'), 1);
@@ -430,19 +447,34 @@ const start = (gl: WebGL2RenderingContext): void => {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     [then, mixed] = [mixed, then];
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, canvas.width, canvas.height);
+    // The eye
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, then.texture);
     gl.generateMipmap(gl.TEXTURE_2D);
+    gl.viewport(0, 0, 1, 1);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, pupil.buffer);
+    widen.use();
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, pupil0.texture);
+    gl.uniform1i(widen.at('uNow'), 0);
+    gl.uniform1i(widen.at('uThen'), 1);
+    gl.uniform1f(widen.at('uRate'), 1 - Math.exp(-dt * 0.7));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    [pupil, pupil0] = [pupil0, pupil];
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
     show.use();
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, pupil0.texture);
+    gl.uniform1i(show.at('uEye'), 1);
     gl.uniform1i(show.at('uPic'), 0);
     gl.uniform2f(show.at('uRes'), canvas.width, canvas.height);
     gl.uniform2f(show.at('uGaze'), 0.5, 0.5);
     gl.uniform1f(show.at('uTime'), clock);
     gl.uniform1f(show.at('uSeen'), mind.seen);
     gl.uniform1f(show.at('uLid'), clamp(lid));
-    gl.uniform1f(show.at('uColour'), clamp(0.3 + world.thaw * 2.2 + mind.winters * 0.1));
+    gl.uniform1f(show.at('uColour'), clamp(0.3 + world.thaw * 1.5 + mind.winters * 0.1, 0, 0.8));
     gl.uniform1f(show.at('uUnder'), under ? 1 : 0);
     gl.uniform1f(show.at('uStare'), stare);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

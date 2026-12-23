@@ -1,0 +1,191 @@
+// What is done to the picture after the rays: memory, sharing, joining, print.
+export const vertex = `#version 300 es
+void main() {
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+// The light of this moment added to what is known of it: each point keeps its own memory as the eye moves.
+export const gather = `#version 300 es
+precision highp float;
+out vec4 frag;
+uniform sampler2D uNow, uThen, uOld, uDeep; // light; its average, with how many; how far things were, and are
+uniform ivec2 uPart; // which of each six was asked
+uniform vec3 uCam, uCam0;
+uniform mat3 uLook, uLook0;
+uniform float uZoom;
+uniform vec2 uRes;
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  vec4 now = vec4(texelFetch(uNow, min(at / ivec2(3, 2), textureSize(uNow, 0) - 1), 0).rgb, texelFetch(uDeep, at, 0).a);
+  bool mine = all(equal(at % ivec2(3, 2), uPart));
+  vec3 p = uCam + uLook * normalize(vec3((gl_FragCoord.xy - 0.5 * uRes) / uRes.y, uZoom)) * now.a * 32.0 - uCam0;
+  vec3 was = p * uLook0;
+  float far = length(p);
+  vec4 sum = vec4(0); float w = 0.0;
+  if (was.z > 0.01) {
+    vec2 f = was.xy / was.z * uZoom * uRes.y + 0.5 * uRes - 0.5;
+    ivec2 b = ivec2(floor(f)); f -= floor(f);
+    for (int i = 0; i < 4; i++) {
+      ivec2 o = ivec2(i & 1, i >> 1), q = b + o;
+      if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(uRes)))) continue;
+      float d = texelFetch(uOld, q, 0).a * 32.0;
+      if (abs(d - far) > 0.05 * far + 0.02) continue;
+      float k = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
+      sum += texelFetch(uThen, q, 0) * k; w += k;
+    }
+  }
+  float n = mine ? 1.0 : 0.3; vec3 c = now.rgb;
+  if (w > 0.05) {
+    sum /= w; n = sum.a; c = sum.rgb;
+    if (mine) { n = min(n + 1.0, 28.0); c = mix(c, now.rgb, 1.0 / n); }
+  }
+  frag = vec4(c, n);
+}`;
+
+// Neighbours that lie on the same surface share what they know, less so the more each knows.
+export const share = `#version 300 es
+precision highp float;
+out vec4 frag;
+uniform sampler2D uNow, uDeep, uSkin, uOwn;
+uniform mat3 uLook;
+uniform float uZoom, uStep;
+uniform vec2 uRes;
+vec3 normal(ivec2 p) {
+  vec2 f = vec2(texelFetch(uSkin, p, 0).a, texelFetch(uOwn, p, 0).a);
+  vec3 n = vec3(f, 1.0 - abs(f.x) - abs(f.y));
+  float t = max(-n.z, 0.0);
+  n.xy -= vec2(n.x < 0.0 ? -t : t, n.y < 0.0 ? -t : t);
+  return normalize(n);
+}
+vec3 place(ivec2 p) { return uLook * normalize(vec3((vec2(p) + 0.5 - 0.5 * uRes) / uRes.y, uZoom)) * texelFetch(uDeep, p, 0).a * 32.0; }
+float lum(vec3 c) { return dot(c, vec3(0.3, 0.55, 0.15)); }
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  vec4 me = texelFetch(uNow, at, 0);
+  if (uStep < 1.5) { // one lucky path is not a light
+    float most = 0.0;
+    for (int i = 0; i < 9; i++) if (i != 4) most += lum(texelFetch(uNow, clamp(at + (ivec2(i % 3, i / 3) - 1) * 2, ivec2(0), ivec2(uRes) - 1), 0).rgb);
+    float l0 = lum(me.rgb);
+    me.rgb *= min(1.0, (most / 8.0 * 2.0 + 0.002) / max(l0, 1e-4));
+  }
+  vec3 n = normal(at), p = place(at);
+  float l = lum(me.rgb), loose = mix(6.0, 1.1, smoothstep(3.0, 26.0, me.a)), flat_ = 0.012 + 0.006 * length(p);
+  vec3 sum = me.rgb; float w = 1.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    if (x == 0 && y == 0) continue;
+    ivec2 q = at + ivec2(x, y) * int(uStep);
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(uRes)))) continue;
+    vec4 c = texelFetch(uNow, q, 0);
+    float lc = lum(c.rgb);
+    float k = (x == 0 || y == 0 ? 0.6 : 0.36) * min(c.a, 12.0) / min(me.a, 12.0);
+    k *= pow(max(dot(n, normal(q)), 0.0), 20.0) * exp(-abs(dot(n, place(q) - p)) / flat_);
+    k *= exp(-abs(lc - l) / (loose * (0.5 * (l + lc) + 0.004)));
+    sum += c.rgb * k; w += k;
+  }
+  frag = vec4(sum / w, me.a);
+}`;
+
+// Light on skin, and what shines by itself
+export const join = `#version 300 es
+precision highp float;
+out vec4 frag;
+uniform sampler2D uNow, uDeep, uSkin, uOwn;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  frag = vec4(texelFetch(uNow, p, 0).rgb * texelFetch(uSkin, p, 0).rgb + texelFetch(uOwn, p, 0).rgb, texelFetch(uDeep, p, 0).a);
+}`;
+
+// Averages with what was there before: the picture settles where the eye rests.
+export const settle = `#version 300 es
+precision highp float;
+out vec4 frag;
+uniform sampler2D uNow, uThen;
+uniform vec3 uCam, uCam0;
+uniform mat3 uLook, uLook0;
+uniform float uZoom;
+uniform vec2 uRes;
+uniform float uKeep;
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec4 pic = textureLod(uNow, uv, 0.0);
+  vec3 now = pic.rgb;
+  // Where this point was in the last picture
+  vec3 at = uCam + uLook * normalize(vec3((gl_FragCoord.xy - 0.5 * uRes) / uRes.y, uZoom)) * pic.a * 32.0 - uCam0;
+  vec3 was = at * uLook0;
+  vec2 uv0 = was.xy / max(was.z, 0.01) * uZoom * uRes.y / uRes + 0.5;
+  float keep = was.z > 0.01 && all(lessThan(abs(uv0 - 0.5), vec2(0.5))) ? uKeep : 0.0;
+  vec3 lo = vec3(1e3), hi = vec3(0);
+  for (int i = 0; i < 4; i++) {
+    vec2 o = vec2(i == 0 ? 1 : i == 1 ? -1 : 0, i == 2 ? 1 : i == 3 ? -1 : 0);
+    vec3 s = textureLod(uNow, uv + o / uRes, 0.0).rgb;
+    lo = min(lo, s); hi = max(hi, s);
+  }
+  // A single bright point among dark ones is chance, not light
+  now = min(now, hi * 1.25 + 0.01);
+  lo = min(lo, now); hi = max(hi, now);
+  vec3 then = clamp(textureLod(uThen, uv0, 0.0).rgb, lo * 0.8, hi * 1.2);
+  // Averaged as the eye sees it, so that edges against the bright windows come out smooth
+  vec3 c = mix(now / (1.0 + now), then / (1.0 + then), keep);
+  frag = vec4(c / max(1.0 - c, 0.02), 1.0);
+}`;
+
+export const print = `#version 300 es
+precision highp float;
+out vec4 frag;
+uniform sampler2D uPic;
+uniform vec2 uRes, uGaze;
+uniform float uTime, uSeen, uLid, uColour, uUnder, uStare;
+uniform sampler2D uEye;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec2 asp = vec2(uRes.x / uRes.y, 1.0);
+  uv += uUnder * 0.004 * vec2(sin(uv.y * 14.0 + uTime * 0.8), cos(uv.x * 11.0 + uTime * 0.6));
+  // The longer it is looked at, the less of it there is to see.
+  vec2 e = (uv - uGaze) * asp;
+  float centre = exp(-dot(e, e) * 22.0) * uStare;
+  float a = centre * 0.6 * sin(length(e) * 18.0 - uTime * 0.25);
+  uv += (mat2(cos(a), -sin(a), sin(a), cos(a)) * e - e) / asp * 0.35;
+  float lod = centre * 3.2;
+  vec2 ca = (uv - 0.5) * 0.0022;
+  vec3 c = vec3(textureLod(uPic, uv + ca, lod).r, textureLod(uPic, uv, lod).g, textureLod(uPic, uv - ca, lod).b);
+  vec3 bloom = textureLod(uPic, uv, 3.5).rgb * 0.4 + textureLod(uPic, uv, 5.0).rgb * 0.35 + textureLod(uPic, uv, 6.2).rgb * 0.25;
+  c = mix(c, bloom, 0.07) + max(bloom - 0.35, 0.0) * 0.3;
+
+  float g = dot(c, vec3(0.3, 0.55, 0.15));
+  c = mix(g * mix(vec3(0.92, 1.0, 1.06), vec3(1.1, 0.98, 0.78), 0.45), c, uColour);
+  vec2 v = (gl_FragCoord.xy / uRes - 0.5) * vec2(1.0, 0.9);
+  c *= 1.0 - smoothstep(0.1, 0.62, dot(v, v) * 1.7) * 0.8;
+  // The eye gets used to the dark, slowly and not wholly
+  c *= texelFetch(uEye, ivec2(0), 0).r;
+  c = c * c / (c + 0.13); // the dark stays dark
+  c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
+  c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
+  float n = hash(gl_FragCoord.xy + fract(uTime) * 311.0) + hash(gl_FragCoord.xy * 1.3 - fract(uTime * 1.7) * 173.0) - 1.0;
+  c += n * (0.022 + 0.016 * uSeen) * (0.35 + 1.0 - g);
+
+  // Eyelids
+  float y = abs(gl_FragCoord.y / uRes.y - 0.5) * 2.0 + 0.16 * pow(abs(v.x) * 2.0, 2.0);
+  float open = (1.0 - uLid) * 1.5;
+  c *= smoothstep(open, open - 0.42, y) * (1.0 - uLid);
+  frag = vec4(c, 1.0);
+}`;
+
+// How bright it is, in all, and how wide the eye has opened for it: one pixel that remembers.
+export const adapt = `#version 300 es
+precision highp float;
+out vec4 frag;
+uniform sampler2D uNow, uThen;
+uniform float uRate;
+float lum(vec3 c) { return dot(c, vec3(0.3, 0.55, 0.15)); }
+void main() {
+  float sum = 0.0;
+  for (int i = 0; i < 64; i++) {
+    vec2 uv = (vec2(i & 7, i >> 3) + 0.5) / 8.0;
+    sum += log(0.004 + lum(textureLod(uNow, uv, 4.0).rgb));
+  }
+  float goal = clamp(pow(0.085 / exp(sum / 64.0), 0.62) * 2.2, 0.9, 7.5);
+  float was = texelFetch(uThen, ivec2(0), 0).r;
+  frag = vec4(was < 0.01 ? goal : exp(mix(log(was), log(goal), uRate * (goal < was ? 2.5 : 1.0))), 0, 0, 1);
+}`;

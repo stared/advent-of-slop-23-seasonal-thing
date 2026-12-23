@@ -100,6 +100,14 @@ export class Sound {
     o.stop(at + length + 0.05);
   }
 
+  // Ice coming down
+  fall(size: number, near: number): void {
+    const now = this.ctx.currentTime;
+    const loud = Math.min(1, 0.25 + size * 1.6) * near;
+    this.tone(now, 88, 30, 0.3, 1.1, 0.5 * loud, Math.random() - 0.5, 0.5);
+    for (let i = 0; i < 9; i++) this.tone(now + Math.random() * 0.5 * (0.4 + size), 1400 + Math.random() * 3800, 300 + Math.random() * 500, 0.06, 0.1 + Math.random() * 0.2, 0.09 * loud, Math.random() * 1.6 - 0.8, 0.35, 'triangle');
+  }
+
   shift(): void {
     // Something heavy, a few rooms away
     this.tone(this.ctx.currentTime, 62, 28, 0.9, 2.4, 0.35, Math.random() - 0.5, 0.3);

@@ -4,7 +4,7 @@ Day 23 of [Advent of AI Slop](https://advent-of-slop.quesma.com), December 2026.
 
 **[Open it](https://stared.github.io/advent-of-slop-23-seasonal-thing/)**, in the dark, with sound.
 
-A row of rooms under the ice. Something in there is thawing. There are no words in it and nothing is explained,
+Rooms under the ice. Something in there is thawing. There are no words in it and nothing is explained,
 here neither.
 
 Click, then the mouse looks and WASD or the arrows walk. On a phone the left thumb walks and the right one looks.
@@ -12,6 +12,10 @@ Click, then the mouse looks and WASD or the arrows walk. On a phone the left thu
 The light is path traced, live: each path leaves what is seen in a random direction, meets up to two more surfaces, and
 at each asks a lamp or the window whether it can be seen from there. One pixel in six is asked per frame; the rest is
 memory, which follows the visitor, and a filter that keeps to edges. The haze in the distance is not traced.
+
+Each room is its own space. A ray that goes through a door goes on in the next room, and so does the visitor, so the plan
+does not have to add up, and what is behind a door is only settled while nobody looks. Ice is an amount in each small
+cell of a block: sun, lamps, water and the gaze take it away where they reach it, and what nothing holds up falls.
 
 ## Sources
 
