@@ -63,9 +63,9 @@ float lum(vec3 c) { return dot(c, vec3(0.3, 0.55, 0.15)); }
 void main() {
   ivec2 at = ivec2(gl_FragCoord.xy);
   vec4 me = texelFetch(uNow, at, 0);
-  if (uStep < 1.5) { // one lucky path is not a light
+  if (uStep < 1.5 || uStep == 4.0) { // one lucky path is not a light, nor are a few in a corner
     float most = 0.0;
-    for (int i = 0; i < 9; i++) if (i != 4) most += lum(texelFetch(uNow, clamp(at + (ivec2(i % 3, i / 3) - 1) * 2, ivec2(0), ivec2(uRes) - 1), 0).rgb);
+    for (int i = 0; i < 9; i++) if (i != 4) most += lum(texelFetch(uNow, clamp(at + (ivec2(i % 3, i / 3) - 1) * (uStep < 1.5 ? 2 : 7), ivec2(0), ivec2(uRes) - 1), 0).rgb);
     float l0 = lum(me.rgb);
     me.rgb *= min(1.0, (most / 8.0 * 2.0 + 0.002) / max(l0, 1e-4));
   }

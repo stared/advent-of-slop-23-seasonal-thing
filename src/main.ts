@@ -149,7 +149,8 @@ const start = (gl: WebGL2RenderingContext): void => {
   const most = Math.min(1, 1120 / (innerWidth * Math.min(devicePixelRatio, 2)));
   let scale = most;
   let fine = most;
-  let easy = 0; // seconds that have gone well
+  let kept = 0; // seconds since that was last changed
+  let slower = Infinity; // how slow it was then
   let now: Target | null = null;
   let then: Target | null = null;
   let mixed: Target | null = null;
@@ -203,20 +204,29 @@ const start = (gl: WebGL2RenderingContext): void => {
     frame++;
     // A slower machine gets a softer picture, not a slower one.
     if (real < 0.25) slow += (real - slow) * 0.02; // about a second of it
-    if (clock < 2.5) slow = 0.016;
-    if (slow > 0.0245 && scale > 0.22 && !(import.meta.env.DEV && 'steady' in window)) {
-      scale *= 0.85;
-      slow = 0.016;
-      fine = scale; // not above this again, or not for long
-      easy = 0;
-      size();
-    }
-    // It may have been something else that was slow
-    easy = slow < 0.0175 && scale < most * 0.99 ? easy + real : 0;
-    if (easy > (scale * 1.18 > fine * 1.05 ? 25 : 6)) {
-      easy = 0;
-      scale = Math.min(most, scale * 1.18);
-      size();
+    kept += real;
+    if (clock < 2.5) [slow, kept] = [0.016, 0];
+    if (kept > 2 && !(import.meta.env.DEV && 'steady' in window)) {
+      const to = (k: number): void => {
+        scale = Math.min(most, scale * k);
+        kept = 0;
+        size();
+      };
+      if (slow > 0.0245 && scale > 0.22) {
+        // If less to draw was no quicker, it is something else that is busy, and this would be for nothing
+        if (slow > slower * 0.93) {
+          to(1 / 0.72);
+          kept = -20;
+          slower = Infinity;
+        } else {
+          slower = slow;
+          to(slow > 0.034 ? 0.72 : 0.85);
+          fine = scale;
+        }
+      } else if (slow < 0.0175 && scale < most * 0.99 && kept > (scale * 1.18 > fine * 1.05 ? 25 : 6)) {
+        slower = Infinity;
+        to(1.18);
+      } else if (slow < 0.02) slower = Infinity;
     }
 
     // Looking
