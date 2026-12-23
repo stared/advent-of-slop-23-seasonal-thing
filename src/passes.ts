@@ -124,7 +124,14 @@ void main() {
   // A single bright point among dark ones is chance, not light
   now = min(now, hi * 1.25 + 0.01);
   lo = min(lo, now); hi = max(hi, now);
-  vec3 then = clamp(textureLod(uThen, uv0, 0.0).rgb, lo * 0.8, hi * 1.2);
+  // Sharper than between four neighbours, which blurs a little more every frame
+  vec2 at0 = uv0 * uRes - 0.5, k = fract(at0), m = floor(at0) + 0.5;
+  vec2 w0 = k * (-0.5 + k * (1.0 - 0.5 * k)), w1 = 1.0 + k * k * (-2.5 + 1.5 * k), w2 = k * (0.5 + k * (2.0 - 1.5 * k)), w3 = k * k * (-0.5 + 0.5 * k);
+  vec2 w12 = w1 + w2, c12 = (m + w2 / w12) / uRes, c0 = (m - 1.0) / uRes, c3 = (m + 2.0) / uRes;
+  vec4 old = vec4(textureLod(uThen, c12, 0.0).rgb, 1.0) * w12.x * w12.y
+    + vec4(textureLod(uThen, vec2(c0.x, c12.y), 0.0).rgb, 1.0) * w0.x * w12.y + vec4(textureLod(uThen, vec2(c3.x, c12.y), 0.0).rgb, 1.0) * w3.x * w12.y
+    + vec4(textureLod(uThen, vec2(c12.x, c0.y), 0.0).rgb, 1.0) * w12.x * w0.y + vec4(textureLod(uThen, vec2(c12.x, c3.y), 0.0).rgb, 1.0) * w12.x * w3.y;
+  vec3 then = clamp(max(old.rgb / old.a, 0.0), lo * 0.8, hi * 1.2);
   // Averaged as the eye sees it, so that edges against the bright windows come out smooth
   vec3 c = mix(now / (1.0 + now), then / (1.0 + then), keep);
   frag = vec4(c / max(1.0 - c, 0.02), 1.0);

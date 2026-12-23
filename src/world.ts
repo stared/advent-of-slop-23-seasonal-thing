@@ -88,6 +88,8 @@ export class World {
       rain: 0.3 + 1.2 * longing + 0.8 * t,
       cell: 0.2 + 1.2 * dread + 0.8 * unrest,
     };
+    // Out of the dark one sees where there is light
+    if (from.kind === 'dark') for (const k of ['plain', 'hall', 'stairs', 'ice', 'chairs', 'pool', 'corridor'] as const) want[k] *= 0.15;
     let total = 0;
     const scale = kinds.map((k) => {
       const ago = this.kindsLately.indexOf(k);
@@ -490,7 +492,7 @@ export class World {
       lamp: room.lamp.w > 0 && !room.lamp.tv ? room.lamp : null,
       within: lit > 0.05 && what < 2 ? (a, b, c) => (b < 2.2 * form ? 0.55 * lit * Math.exp(-((cone(a, b, c) / 0.13) ** 2)) : 0) : null,
       water: wet,
-      gaze: hit.what === 'ice' && hit.room === room && !shut ? { x: hit.x, y: hit.y, z: hit.z, w: 6.5 } : null,
+      gaze: hit.what === 'ice' && hit.room === room && !shut ? { x: hit.x, y: hit.y, z: hit.z, w: 9 } : null,
       holds: (a, b, c) => core > 0 && b < tall && Math.hypot(a - x, c - z) < core,
     };
     const before = ice.left;
