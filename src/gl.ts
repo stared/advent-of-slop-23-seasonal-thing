@@ -1,0 +1,94 @@
+// Plain WebGL2: programs, a block of noise, and textures to draw into.
+
+export const program = (gl: WebGL2RenderingContext, vertex: string, fragment: string) => {
+  const made = gl.createProgram();
+  for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
+    const shader = gl.createShader(type);
+    if (shader === null) throw new Error('No shader');
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) ?? 'Shader');
+    gl.attachShader(made, shader);
+  }
+  gl.linkProgram(made);
+  if (!gl.getProgramParameter(made, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(made) ?? 'Link');
+  const places = new Map<string, WebGLUniformLocation | null>();
+  const at = (name: string): WebGLUniformLocation | null => {
+    if (!places.has(name)) places.set(name, gl.getUniformLocation(made, name));
+    return places.get(name) ?? null;
+  };
+  return { use: () => gl.useProgram(made), at };
+};
+
+// Smooth noise that repeats, four different channels, each stretched to fill 0 to 1.
+export const noise = (gl: WebGL2RenderingContext): WebGLTexture => {
+  const size = 64;
+  const data = new Uint8Array(size ** 3 * 4);
+  let state = 23122026;
+  const random = (): number => {
+    state = (Math.imul(state, 1664525) + 1013904223) | 0;
+    return (state >>> 0) / 4294967296;
+  };
+  const smooth = (t: number): number => t * t * (3 - 2 * t);
+  for (let channel = 0; channel < 4; channel++) {
+    const sum = new Float32Array(size ** 3);
+    let weight = 1;
+    for (const grid of [6, 12, 24, 48]) {
+      const values = Float32Array.from({ length: grid ** 3 }, random);
+      const v = (x: number, y: number, z: number): number =>
+        values[(x % grid) + (y % grid) * grid + (z % grid) * grid * grid] ?? 0;
+      const steps = Array.from({ length: size }, (_, i) => {
+        const f = (i / size) * grid;
+        return [Math.floor(f), smooth(f % 1)] as const;
+      });
+      let i = 0;
+      for (const [z, c] of steps)
+        for (const [y, b] of steps)
+          for (const [x, a] of steps) {
+            const line = (yy: number, zz: number): number => v(x, yy, zz) * (1 - a) + v(x + 1, yy, zz) * a;
+            const near = line(y, z) * (1 - b) + line(y + 1, z) * b;
+            const far = line(y, z + 1) * (1 - b) + line(y + 1, z + 1) * b;
+            sum[i] = (sum[i] ?? 0) + weight * (near * (1 - c) + far * c);
+            i++;
+          }
+      weight *= 0.5;
+    }
+    let low = Infinity;
+    let high = -Infinity;
+    for (const s of sum) {
+      low = Math.min(low, s);
+      high = Math.max(high, s);
+    }
+    sum.forEach((s, i) => (data[i * 4 + channel] = ((s - low) / (high - low)) * 255));
+  }
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_3D, texture);
+  gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, size, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  return texture;
+};
+
+export type Target = { texture: WebGLTexture; buffer: WebGLFramebuffer; width: number; height: number };
+
+export const target = (gl: WebGL2RenderingContext, width: number, height: number): Target => {
+  const texture = gl.createTexture();
+  const buffer = gl.createFramebuffer();
+  const float = gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float');
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(width, height))) + 1, float ? gl.RGBA16F : gl.RGBA8, width, height);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  return { texture, buffer, width, height };
+};
+
+export const drop = (gl: WebGL2RenderingContext, { texture, buffer }: Target): void => {
+  gl.deleteTexture(texture);
+  gl.deleteFramebuffer(buffer);
+};
