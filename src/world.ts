@@ -366,7 +366,7 @@ export class World {
     };
     const wet = this.water - room.base;
     if (wet < 1.5) {
-      if (room.what < 5 && room.kind !== 'dacha' && room.lift > -0.3 && room.form + room.figure + room.branch > 0.15)
+      if (room.what < 5 && room.kind !== 'dacha' && (room.lift > -0.3 || room.shape === 4) && room.form + room.figure + room.branch > 0.15)
         for (let k = -room.many; k <= room.many; k++) out(room.x, room.z + k * 0.95, 0.52);
       const { kind, x: fx, z: fz, turn } = room.furn;
       if (kind === 1) out(fx, fz, 0.5);
@@ -392,13 +392,6 @@ export class World {
         }
       }
       if (room.shape === 1) for (const s of [-1, 1]) for (let k = -room.param; k <= room.param; k++) out(s * room.w * 0.45, k * 2.4, 0.5);
-      if (room.shape === 4) {
-        const [ex, ez] = [room.w - 0.7 - Math.abs(x), room.d - 0.7 - Math.abs(z)];
-        if (ex > 0 && ez > 0) {
-          if (ex < ez) x += (Math.sign(x) || 1) * ex;
-          else z += (Math.sign(z) || 1) * ez;
-        }
-      }
     }
     for (const d of room.doors) if (d.side === 4) for (const s of [-1, 1]) out(d.off + s * 0.5, d.sill, 0.2);
     if (room.ice && room.ice.left > 0)
@@ -512,7 +505,11 @@ export class World {
   }
 
   ground(eye: Point): number {
-    return this.here.base + floorAt(this.here, eye.x, eye.z);
+    const { here } = this;
+    if (here.shape !== 4) return here.base + floorAt(here, eye.x, eye.z);
+    // Into the basin one goes up to the neck, and no deeper than the water carries
+    const t = clamp((Math.min(here.w - Math.abs(eye.x), here.d - Math.abs(eye.z)) - 0.75) / 0.6);
+    return here.base + Math.min(0, Math.max(-here.param, this.levelIn(here) - here.base - 1.32)) * t * t * (3 - 2 * t);
   }
 
   // ---- What happens in a moment, under the gaze and out of it

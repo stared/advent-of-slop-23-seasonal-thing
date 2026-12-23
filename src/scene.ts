@@ -1179,7 +1179,9 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
     float even = SKIN == 1.0 ? 0.3 : SHAPE == 5.0 ? 0.4 : 1.0; // tiles are smooth
     float pool = n.y > 0.7 && SHAPE != 5.0 ? wetness(q) : 0.0;
 #ifndef LIGHT
-    n = normalize(n + ((fine.xyz - 0.5) * 0.34 + (grit.xyz - 0.5) * 0.3 * close + (dust.xyz - 0.5) * 0.5 * touch) * even * (1.0 - 0.94 * pool));
+    // Unevenness finer than a pixel would only glitter
+    float foot = (t + already) / (uRes.y * uZoom * max(-dot(n, rd), 0.06));
+    n = normalize(n + ((fine.xyz - 0.5) * 0.34 * (1.0 - smoothstep(0.012, 0.06, foot)) + (grit.xyz - 0.5) * 0.3 * close + (dust.xyz - 0.5) * 0.5 * touch) * even * (1.0 - 0.94 * pool));
     n = normalize(n - rd * max(dot(n, rd) + 0.05, 0.0)); // still towards the eye
 #endif
     alb *= mix(1.0, (0.6 + 0.8 * fine.w) * (1.0 + (grit.w - 0.5) * 0.9 * close) * (1.0 + (dust.w - 0.5) * 1.3 * touch) * (1.0 - 0.55 * touch * smoothstep(0.62, 0.72, grit.y)), even);
