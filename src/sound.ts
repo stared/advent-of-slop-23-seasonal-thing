@@ -2,7 +2,7 @@
 import { clamp, type Mind } from './mind';
 
 export type Ground = 'snow' | 'wood' | 'stone' | 'water';
-type Heard = { size: number; rain: number; hiss: number; thaw: number; near: number; under: boolean; shut: boolean; stare: number; home: number; side: number; mind: Mind };
+type Heard = { size: number; rain: number; hiss: number; thaw: number; near: number; under: boolean; shut: boolean; stare: number; home: number; side: number; power: number; mind: Mind };
 
 // "Stille Nacht", F. X. Gruber, 1818. Semitones from the first note, and beats.
 const carol: [number, number][] = [
@@ -165,6 +165,13 @@ export class Sound {
     this.tone(this.ctx.currentTime, 62, 28, 0.9, 2.4, 0.35, Math.random() - 0.5, 0.3);
   }
 
+  // The electricity
+  relay(on: boolean): void {
+    const now = this.ctx.currentTime;
+    this.brush(now, 1500, 1.2, 0.03, 0.5, 0.2, 0.5);
+    this.tone(now, on ? 58 : 100, on ? 100 : 36, on ? 0.4 : 1.3, on ? 0.9 : 2, 0.22, 0.2, 0.3, 'triangle');
+  }
+
   // Only while something is being pressed may it begin
   wake(): void {
     if (this.ctx.state !== 'running' && !document.hidden) void this.ctx.resume().catch(() => {});
@@ -174,7 +181,7 @@ export class Sound {
     void (quiet ? this.ctx.suspend() : this.ctx.resume());
   }
 
-  hear({ size, rain, hiss, thaw, near, under, shut, stare, home, side, mind }: Heard): void {
+  hear({ size, rain, hiss, thaw, near, under, shut, stare, home, side, power, mind }: Heard): void {
     const { ctx, next } = this;
     const now = ctx.currentTime;
     const r = Math.random;
@@ -183,14 +190,14 @@ export class Sound {
     // Snow swallows a sound, and a hall gives it back
     ease(this.wet.gain, 0.08 + 0.95 * size, 0.5);
     ease(this.rain.gain, rain * 0.075, 0.5);
-    ease(this.hiss.gain, hiss * 0.022, 0.3);
+    ease(this.hiss.gain, hiss * 0.022 * power, 0.05);
     // It goes away for a while, and that is worse.
     const swell = Math.max(0.06, Math.sin(now * 0.11) * 0.6 + Math.sin(now * 0.047 + 1) * 0.6);
     const gust = 0.5 + 0.5 * Math.sin(now * 0.23) * Math.sin(now * 0.071 + 2);
-    ease(this.wind.gain.gain, (0.03 + 0.12 * gust) * (1 - thaw * 0.7));
+    ease(this.wind.gain.gain, (0.03 + 0.12 * gust) * (1 - thaw * 0.7) * (0.15 + 0.85 * power));
     ease(this.wind.filter.frequency, 230 + 260 * gust);
     ease(this.breath.gain, shut || under ? 0.11 * Math.max(0, Math.sin(now * 1.45)) ** 2 : 0, 0.15);
-    ease(this.hum.gain, (0.012 + 0.03 * near + 0.028 * mind.dread) * swell + (shut ? 0.03 : 0), 1.5);
+    ease(this.hum.gain, (0.012 + 0.03 * near + 0.028 * mind.dread) * swell * power + (shut ? 0.03 : 0), power < 0.5 ? 0.12 : 1.5);
     this.drone.forEach((o, i) => ease(o.detune, Math.sin(now * (0.05 + i * 0.017)) * (8 + 60 * mind.unrest) + i * 45 * mind.dread, 1));
 
     if (now > next.drip) {
@@ -214,6 +221,7 @@ export class Sound {
       }
       next.beat = now + 1.35 - 0.35 * clamp(beat);
     }
+    if (power < 0.5) next.note = Math.max(next.note, now + 3); // nor does anyone sing
     if (now > next.note) {
       const [step, beats] = carol[this.place % carol.length] ?? [0, 3];
       // By the lit house it is remembered as it was, and comes from there

@@ -53,6 +53,8 @@ export class World {
   spots: Spot[] = Array.from({ length: SPOTS }, () => ({ room: null, x: 0, y: -99, z: 0, w: 0 }));
   falls: (Fall & { room: Room })[] = [];
   crossed = 0; // doors gone through
+  power = 1; // of the electric light. Once a year it fails for a while, and what has a light of its own keeps it
+  private failing = -1; // seconds since it did, below zero if not yet
   private looks = [0, 0, 0, 0, 0]; // seconds each kind of thing was looked at this year, and each piece of furniture stayed by
   private stays = [0, 0, 0, 0];
   private past: Room[] = [];
@@ -502,6 +504,7 @@ export class World {
     this.clock += dt;
     this.since += dt;
     this.here.snow?.stood(eye.x, eye.z, this.clock);
+    this.fail(dt);
     this.haunt(eye, gaze, this.levelIn(this.here) - this.here.base);
     if (this.here.snow && this.here.dice < 0.45 + dread * 0.4 + seen * 0.4)
       this.here.snow.answer(this.clock, (x, z) => shut || ((x - eye.x) * gaze[0] + (z - eye.z) * gaze[2]) / Math.max(0.1, Math.hypot(x - eye.x, z - eye.z)) < 0.2);
@@ -542,7 +545,7 @@ export class World {
           if (s.depth === 0 && room.lift > -0.3 && !(room.ice && room.ice.left > 0)) {
             const [ax, az] = [eye.x - room.x, eye.z - room.z];
             const far = Math.hypot(ax, az);
-            const pace = dt * dread * (shut ? 0.45 : 0.14);
+            const pace = dt * (dread * (shut ? 0.45 : 0.14) + 0.16 * (1 - this.power));
             if (far > 1.5) {
               room.x = clamp(room.x + (ax / far) * pace, -room.w + 0.6, room.w - 0.6);
               room.z = clamp(room.z + (az / far) * pace, -room.d + 0.8, room.d - 0.8);
@@ -582,6 +585,20 @@ export class World {
     }
     for (const spot of this.spots) if (spot.w !== 0) spot.w = clamp(spot.w * (1 + dt * 0.012), -1, 1);
     this.unmake(dt, eye);
+  }
+
+  private fail(dt: number): void {
+    if (this.failing < 0) {
+      // Where there is a lamp to go out, if possible
+      if (this.thaw < 0.42 || this.thaw > 0.7 || (this.thaw < 0.55 && this.here.lamp.w < 0.3)) return;
+      this.failing = 0;
+    }
+    const before = this.failing;
+    const t = (this.failing += dt);
+    const shake = Math.sin(t * 31) * Math.sin(t * 13.7 + 1) > 0.1 ? 1 : 0.25;
+    this.power = t < 1.6 ? shake * (1 - t * 0.35) : t < 2 ? 0 : t < 2.15 ? 0.5 : t < 17 ? 0 : t < 19.5 ? shake * ((t - 17) / 2.5) : 1;
+    // Meanwhile
+    if (before < 9 && t >= 9) for (const { room, depth } of this.sights) if (depth > 0) this.slip(room);
   }
 
   private melt(room: Room, dt: number, hit: Hit, wet: number, shut: boolean, every: number): void {
@@ -699,6 +716,8 @@ export class World {
     this.thaw = 0;
     this.past = [];
     this.crossed = 0;
+    this.failing = -1;
+    this.power = 1;
     this.kindsLately = ['plain'];
     const most = (list: number[], least: number, or: number): number => (Math.max(...list) < least ? or : list.indexOf(Math.max(...list)));
     this.mind.ice = most(this.looks, 9, 5);
@@ -724,7 +743,7 @@ export class World {
       set(3, room.x, room.z, room.facing, room.what);
       set(4, room.form, room.figure, room.branch, room.lights);
       set(5, room.furn.kind === 8 ? 8 : room.furn.kind + (room.furn.kind > 0 ? 0.1 * Math.min(room.times, 4) : 0), room.furn.x, room.furn.z, room.furn.turn);
-      set(6, room.lamp.w * dim, room.lamp.x, room.lamp.y, room.lamp.z);
+      set(6, room.lamp.w * dim * this.power, room.lamp.x, room.lamp.y, room.lamp.z);
       set(7, room.ice?.x ?? 0, room.ice?.z ?? 0, room.ice && room.ice.left > 0 ? room.ice.s : 0, k);
       set(8, room.many, room.seed, room.base + room.level, room.param);
       set(9, room.x, room.z, room.puddle, room.weather);

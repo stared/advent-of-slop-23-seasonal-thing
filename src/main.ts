@@ -323,7 +323,10 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
       keep(mind);
       frame = 0;
     }
+    const power = world.power;
     world.live(dt, eye, gaze, looked, hit, shut);
+    if (power > 0 !== world.power > 0) sound?.relay(world.power > 0);
+    document.body.classList.toggle('shut', lid > 0.6 || drowned > 0);
     for (const fall of world.falls.splice(0)) sound?.fall(fall.size, fall.room === world.here ? 1 : 0.35);
     if (frame % 600 === 0) keep(mind);
 
@@ -395,7 +398,7 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
     const [hx, hz] = [here.x - eye.x, here.z - eye.z];
     const home = here.what === 1 && here.figure < 0.5 ? clamp(1.5 - Math.hypot(hx, hz) / (here.kind === 'dacha' ? 5 : 3)) * clamp(here.lights) * clamp(here.form * 2) * (here.ice ? 0.4 : 1) : 0;
     const side = clamp(hx * right[0] + hz * right[2], -1, 1) * 0.7;
-    sound?.hear({ size: hollow, home, side, rain, hiss, thaw: world.thaw, near, under, shut, stare, mind });
+    sound?.hear({ size: hollow, home, side, power: world.power, rain, hiss, thaw: world.thaw, near, under, shut, stare, mind });
 
     // Drawing
     if (!now || !then || !mixed || !seen || !seen0 || !known || !known0 || !spare || !rays) return;

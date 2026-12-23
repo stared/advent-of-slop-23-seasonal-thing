@@ -79,6 +79,9 @@ advent-badge {
   opacity: 0.35;
   transition: opacity 0.6s;
 }
+body.shut advent-badge {
+  opacity: 0.12;
+}
 advent-badge:hover,
 advent-badge:focus-within {
   opacity: 1;
