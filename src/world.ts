@@ -40,6 +40,9 @@ export const through = (from: Room, d: Door): Way => {
 };
 const cross2 = (a: [number, number], b: [number, number]): number => a[0] * b[1] - a[1] * b[0];
 
+// A bed keeps the shape of whoever lay in it, a table those who have left it
+const remembers = (room: Room): boolean => room.furn.kind === 2 || room.furn.kind === 7;
+
 export class World {
   private clock = 0;
   private since = 0; // seconds in this room
@@ -153,6 +156,19 @@ export class World {
     if (d) d.shut = true;
   }
 
+  // The very room, if it can be had
+  private same(room: Room): Room {
+    if (!room.away) Object.assign(room, { away: true, times: room.times + 1 });
+    this.past = this.past.filter((p) => p !== room);
+    for (const e of room.doors) {
+      // Neither leads to the other any more
+      const other = e.to?.doors[e.back];
+      if (other?.to === room) other.to = null;
+      e.to = null;
+    }
+    return room;
+  }
+
   private make(from: Room, i: number): void {
     const { dread, seen, unrest } = this.mind;
     const d = from.doors[i];
@@ -160,19 +176,13 @@ export class World {
     if (d.flat) return this.paint(from, i);
     const old = this.past.filter((room) => room !== from && !this.sights.some((s) => s.room === room) && room.doors.every((e) => e.to !== from));
     let next: Room;
-    if (this.crossed > 2 && old.length > 0 && Math.random() < 0.08 + 0.25 * dread + 0.12 * seen) {
+    // What remembers has to be met again
+    const dear = old.filter((room) => room.visited && remembers(room));
+    if (this.crossed > 3 && dear.length > 0 && from.kind !== 'dacha' && Math.random() < 0.22) next = this.same(pick(dear));
+    else if (this.crossed > 2 && old.length > 0 && Math.random() < 0.08 + 0.25 * dread + 0.12 * seen) {
       const room = pick(old);
       if (Math.random() < 0.45) {
-        // The very room, if it can be had
-        next = room;
-        if (!room.away) Object.assign(room, { away: true, times: room.times + 1 });
-        this.past = this.past.filter((p) => p !== room);
-        for (const e of next.doors) {
-          // Neither leads to the other any more
-          const other = e.to?.doors[e.back];
-          if (other?.to === next) other.to = null;
-          e.to = null;
-        }
+        next = this.same(room);
       } else next = this.again(room);
     } else {
       // The first time, what is seen through the first door is a bed in the snow
@@ -429,7 +439,7 @@ export class World {
   private preceded = false; // once
   private enter(room: Room): void {
     const old = this.here;
-    this.past = [old, ...this.past.filter((p) => p !== old && p !== room)].slice(0, 9);
+    this.past = [old, ...this.past.filter((p) => p !== old && p !== room)].filter((p, n) => n < 9 || (n < 24 && p.visited && remembers(p)));
     this.here = room;
     if (room.kind === 'snow' && !room.visited && !room.snow && !this.preceded && this.thaw > 0.12 && this.crossed > 3 && this.levelIn(room) < room.base) {
       const from = room.doors.find((d) => d.to && d.to !== old && !d.flat && d.side < 4) ?? room.doors.find((d) => d.to === old);
