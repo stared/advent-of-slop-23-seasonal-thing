@@ -1075,7 +1075,8 @@ vec3 outdoors(vec3 q, vec3 rd) {
 }
 
 // Returns the light; skin: what the surface makes of it; own: what does not depend on it
-bool pane = false, amber = false; // it is the window of the small house, or what is lit by it
+bool pane = false;
+float amber = 0.0; // it is the window of the small house, or what is lit by it
 vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out vec3 n) {
   skin = own = vec3(0); n = -rd;
   vec3 q = vec3(p.x, p.y - BASE, p.z);
@@ -1092,7 +1093,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
   float lamp = lampOf();
   float lights = tip, own_ = me;
   pane = !peep && THING.w == 1.0 && lights < 0.004 && dT < 0.02 && MANY < 0.5 && FORM.x > 0.2 && FORM.y < 0.3;
-  amber = THING.w == 1.0 && lights < 0.1 && dT < 0.02;
+  amber = THING.w == 1.0 && dT < 0.02 ? exp(-max(lights, 0.0) * 28.0) : 0.0;
   float dI = iceBlock(q), dF = furniture(q), cloth = linen < dF * 1.15 + 0.003 ? 0.0 : 1.0, bed = hollow, dR = shell(q), dX = fittings(q);
   vec3 s = q + SEED * 3.0;
   vec4 n1 = tex(s * 0.31), n2 = tex(s * 1.1);
@@ -1276,7 +1277,8 @@ void main() {
   // What the eye meets, and then, if that is water or the window of the small house, what is seen in it
   vec3 p = uCam, rd = look, skin, col, unfolded, pw, dw;
   float t, tw, reach, second = 1.0;
-  bool sky, surface, within = false, warm = false;
+  bool sky, surface, within = false;
+  float warm = 0.0;
   float above = 0.35 + 0.9 * smoothstep(-0.5, 0.7, look.y);
   vec3 murk = uSky * vec3(0.014, 0.027, 0.024) + uNear * 0.2;
   for (int go = ZERO; go < 2; go++) {
@@ -1300,7 +1302,7 @@ void main() {
     skin = k; col = e;
     unfolded = vec3(quarter(n.xz, -TURNED), n.y).xzy;
     second = 0.0;
-    warm = amber && cp == 0;
+    warm = amber;
     if (t >= FAR - 0.6) t = 30.0;
     else if (pane && cp == 0 && t < 4.5 && !surface) {
       // The room again, the other way round, and whoever is looking, from the far side of it
@@ -1333,7 +1335,7 @@ void main() {
         drop_ += normalize(fract(g) - 0.501) * smoothstep(0.06, 0.0, abs(r - when * 0.5)) * (1.0 - when) * 0.35;
       }
       // Ripples too small to see spread what is reflected, the more the further it is
-      vec2 fine = (vec2(rnd(), rnd()) + vec2(rnd(), rnd()) - 1.0) * (0.004 + 0.012 * uThaw);
+      vec2 fine = (vec2(rnd(), rnd()) + vec2(rnd(), rnd()) - 1.0) * (0.004 + 0.012 * uThaw) * clamp(-dw.y * 2.5 - 0.15, 0.0, 1.0); // seen along the water it would only glitter
       vec3 up = normalize(vec3((a.x + b.x * 0.5) * calm + drop_.x + fine.x, 1.0, (a.y + b.y * 0.5) * calm + drop_.y + fine.y));
       if (!under) {
         vec3 clear = exp(-(t - tw) * vec3(1.5, 0.85, 0.95));
@@ -1353,7 +1355,7 @@ void main() {
   enter(0);
   if (under) {
     float d = min(surface ? tw : t, 24.0);
-    vec3 dye = warm ? vec3(1.7, 0.85, 0.42) : vec3(0.5, 0.95, 0.9), thin = exp(-d * (warm ? vec3(0.15) : vec3(0.42, 0.2, 0.21)));
+    vec3 dye = mix(vec3(0.5, 0.95, 0.9), vec3(1.7, 0.85, 0.42), warm), thin = exp(-d * mix(vec3(0.42, 0.2, 0.21), vec3(0.15), warm));
     skin *= dye * thin;
     col = mix(murk * 1.1 * above, col * dye, thin);
   } else if (!sky) { float d = min(reach, 24.0); col = fogged(col, d); skin *= exp(-d * d * 0.0042); }
