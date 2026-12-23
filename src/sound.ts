@@ -2,7 +2,7 @@
 import { clamp, type Mind } from './mind';
 
 export type Ground = 'snow' | 'wood' | 'stone' | 'water';
-type Heard = { size: number; rain: number; hiss: number; thaw: number; near: number; under: boolean; shut: boolean; stare: number; mind: Mind };
+type Heard = { size: number; rain: number; hiss: number; thaw: number; near: number; under: boolean; shut: boolean; stare: number; home: number; side: number; mind: Mind };
 
 // "Stille Nacht", F. X. Gruber, 1818. Semitones from the first note, and beats.
 const carol: [number, number][] = [
@@ -174,12 +174,12 @@ export class Sound {
     void (quiet ? this.ctx.suspend() : this.ctx.resume());
   }
 
-  hear({ size, rain, hiss, thaw, near, under, shut, stare, mind }: Heard): void {
+  hear({ size, rain, hiss, thaw, near, under, shut, stare, home, side, mind }: Heard): void {
     const { ctx, next } = this;
     const now = ctx.currentTime;
     const r = Math.random;
     const ease = (p: AudioParam, v: number, s = 0.6): unknown => p.setTargetAtTime(v, now, s);
-    ease(this.lid.frequency, under ? 380 : shut ? 900 : 9000 * 0.12 ** stare, under ? 1 : 0.2);
+    ease(this.lid.frequency, under ? 380 + 900 * home : shut ? 900 : 9000 * 0.12 ** stare, under ? 1 : 0.2);
     // Snow swallows a sound, and a hall gives it back
     ease(this.wet.gain, 0.08 + 0.95 * size, 0.5);
     ease(this.rain.gain, rain * 0.075, 0.5);
@@ -216,16 +216,19 @@ export class Sound {
     }
     if (now > next.note) {
       const [step, beats] = carol[this.place % carol.length] ?? [0, 3];
-      const lost = mind.seen * 0.75;
+      // By the lit house it is remembered as it was, and comes from there
+      const lost = mind.seen * 0.75 * (1 - home);
       if (r() > lost * 0.4) {
         const wrong = r() < lost ? (r() < 0.5 ? -1 : 1) : 0;
-        const f = 392 * 2 ** ((step + wrong) / 12) * (1 + (r() - 0.5) * 0.02 * (0.4 + mind.unrest * 2));
-        const loud = 0.05 + 0.05 * Math.max(mind.longing, mind.stillness);
-        this.tone(now, f, f * 0.994, 3, 3.6, loud, -0.3, 0.03);
-        this.tone(now, f * 2.76, f * 2.75, 1, 1.1, loud * 0.25, -0.3, 0.03);
+        const f = 392 * 2 ** ((step + wrong) / 12) * (1 + (r() - 0.5) * 0.02 * (0.4 + mind.unrest * 2) * (1 - home));
+        const loud = (0.05 + 0.05 * Math.max(mind.longing, mind.stillness)) * (1 + 0.9 * home);
+        const from = -0.3 + (side + 0.3) * home;
+        const dry = 0.03 + 0.3 * home;
+        this.tone(now, f, f * (0.994 + 0.006 * home), 3, 3.6, loud, from, dry);
+        this.tone(now, f * 2.76, f * 2.75, 1, 1.1, loud * 0.25, from, dry);
       }
       this.place++;
-      next.note = now + beats * 0.62 + (this.place % 4 === 0 ? 2 + r() * 7 : 0) + (this.place % carol.length === 0 ? 25 : 0);
+      next.note = now + beats * 0.62 + ((this.place % 4 === 0 ? 2 + r() * 7 : 0) + (this.place % carol.length === 0 ? 25 : 0)) * (1 - 0.8 * home);
     }
   }
 }

@@ -389,7 +389,11 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
     }
     const { here } = world;
     const hollow = here.shape === 5 ? 0.05 : clamp((here.w * here.d * here.h) / 75, 0.12, 1) * (here.skin === 1 || here.skin === 5 ? 1.2 : 0.85);
-    sound?.hear({ size: hollow, rain, hiss, thaw: world.thaw, near, under, shut, stare, mind });
+    // How near the lit house is, and on which side
+    const [hx, hz] = [here.x - eye.x, here.z - eye.z];
+    const home = here.what === 1 && here.figure < 0.5 ? clamp(1.5 - Math.hypot(hx, hz) / (here.kind === 'dacha' ? 5 : 3)) * clamp(here.lights) * clamp(here.form * 2) * (here.ice ? 0.4 : 1) : 0;
+    const side = clamp(hx * right[0] + hz * right[2], -1, 1) * 0.7;
+    sound?.hear({ size: hollow, home, side, rain, hiss, thaw: world.thaw, near, under, shut, stare, mind });
 
     // Drawing
     if (!now || !then || !mixed || !seen || !seen0 || !known || !known0 || !spare || !rays) return;
