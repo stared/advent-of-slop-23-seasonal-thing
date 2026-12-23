@@ -1,7 +1,7 @@
 // All sound is made here: ice, water, a wind that has got indoors, and a carol that nobody quite remembers.
 import { clamp, type Mind } from './mind';
 
-type Heard = { thaw: number; near: number; under: boolean; shut: boolean; mind: Mind };
+type Heard = { thaw: number; near: number; under: boolean; shut: boolean; stare: number; mind: Mind };
 
 // "Stille Nacht", F. X. Gruber, 1818. Semitones from the first note, and beats.
 const carol: [number, number][] = [
@@ -110,12 +110,12 @@ export class Sound {
     void (quiet ? this.ctx.suspend() : this.ctx.resume());
   }
 
-  hear({ thaw, near, under, shut, mind }: Heard): void {
+  hear({ thaw, near, under, shut, stare, mind }: Heard): void {
     const { ctx, next } = this;
     const now = ctx.currentTime;
     const r = Math.random;
     const ease = (p: AudioParam, v: number, s = 0.6): unknown => p.setTargetAtTime(v, now, s);
-    ease(this.lid.frequency, under ? 380 : shut ? 900 : 9000, under ? 1 : 0.2);
+    ease(this.lid.frequency, under ? 380 : shut ? 900 : 9000 * 0.12 ** stare, under ? 1 : 0.2);
     const gust = 0.5 + 0.5 * Math.sin(now * 0.23) * Math.sin(now * 0.071 + 2);
     ease(this.wind.gain.gain, (0.012 + 0.06 * gust) * (1 - thaw * 0.75));
     ease(this.wind.filter.frequency, 230 + 260 * gust);

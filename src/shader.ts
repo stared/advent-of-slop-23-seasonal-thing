@@ -31,6 +31,8 @@ uniform vec4 uA[${CELLS}];   // x, z, facing, ice
 uniform vec4 uB[${CELLS}];   // fir, figure, branching, lights
 uniform vec4 uC[${CELLS}];   // side of the window, furniture, where, bulb
 uniform vec4 uSpot[${SPOTS}]; // where the gaze stayed; w > 0 moss, w < 0 sinew
+uniform float uOther[${CELLS}]; // how much of a room was grown rather than built
+uniform float uLean;    // it moves as the visitor moves, later
 uniform sampler3D uNoise;
 
 const float L = 7.0;
@@ -87,7 +89,7 @@ float fir(vec3 p, float g) {
 
 float figure(vec3 p, float g, float wrong) {
   float up = clamp(p.y / 1.4, 0.0, 1.0);
-  p.x -= sin(uTime * 0.35) * 0.02 * up;
+  p.x -= (sin(uTime * 0.35) * 0.02 + uLean) * up * up;
   float fold = sin(atan(p.z, p.x) * 9.0 + p.y * 1.5) * 0.012 * (1.0 - up);
   float d = length(vec3(p.x, p.y - clamp(p.y, 0.0, 1.3), p.z * 1.45)) - mix(0.27, 0.135, smoothstep(0.0, 0.75, up)) - fold;
   vec3 q = vec3(abs(p.x), p.y, p.z);
@@ -211,7 +213,16 @@ float shell(vec3 p, int c, float lz) {
     float ring = length(vec2(lz, p.y - WY)) - WR;
     side = min(max(side, -ring), W + 0.35 - abs(p.x));
   }
+  float o = uOther[c];
   float d = min(side, min(p.y, H - p.y));
+  if (o > 0.02) {
+    // Vaulted, ribbed: closer to the inside of something
+    float arch = 2.62 - length(vec2(p.x, max(p.y - 0.75, 0.0) * 1.05));
+    float rib = pow(abs(cos(p.z * 3.1416 * 0.857 + sin(p.y * 1.7) * 0.25)), 7.0);
+    float grownSide = smin(arch, p.y + 0.02, 0.9) - 0.34 * rib * smoothstep(-0.2, 0.9, p.y) + 0.1 * sin(p.z * 2.1 + p.y * 3.0) * 0.4;
+    if (sign(p.x) == uC[c].x) grownSide = max(grownSide, -(length(vec2(lz, p.y - WY)) - WR));
+    d = mix(d, min(grownSide, d + 0.25), o);
+  }
   float across = L * 0.5 - abs(lz) - 0.16;
   vec2 door = abs(vec2(p.x, p.y - 1.0)) - vec2(0.68, 1.28);
   float gate = length(max(door, 0.0)) + min(max(door.x, door.y), 0.0);
@@ -249,7 +260,7 @@ float march(vec3 ro, vec3 rd, float t, float far, int steps) {
   for (int i = 0; i < steps; i++) {
     float d = map(ro + rd * t);
     if (d < 0.0012 * t + 0.0008) break;
-    t += d * 0.85;
+    t += d * 0.82;
     if (t > far) break;
   }
   slack = 0.0;
@@ -314,19 +325,27 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
     float bars = smoothstep(0.02, 0.035, min(abs(h.x), abs(h.y)));
     vec3 out_ = normalize(rd + vec3(0, 0, 1e-4));
     vec2 o = vec2(out_.z / max(abs(out_.x), 0.2) + float(c + uBase) * 1.7, out_.y / max(abs(out_.x), 0.2));
-    float sky = 0.55 + 0.6 * tex(vec3(o * vec2(0.08, 0.2) + uTime * 0.003, uTime * 0.004)).x + 0.25 * o.y;
+    float sky = 0.3 + 0.75 * tex(vec3(o * vec2(0.08, 0.2) + uTime * 0.003, uTime * 0.004)).x + 0.25 * o.y;
     // Land, with trees on it, and then the sea
     float ridge = -0.1 + 0.16 * (tex(vec3(o.x * 0.07, 0.3, 0.1)).x - 0.5);
-    float trunk = abs(fract(o.x * 9.0) - 0.5) * 2.0;
-    float tall = 0.15 * hash(floor(o.x * 9.0) + 3.0) * smoothstep(0.35, 0.6, tex(vec3(o.x * 0.11, 0.7, 0.2)).y);
-    float trees = smoothstep(0.012, -0.012, o.y - ridge - tall * (1.0 - trunk));
+    float grove = smoothstep(0.35, 0.65, tex(vec3(o.x * 0.09, 0.7, 0.2)).y);
+    float trees = 0.0;
+    for (float k = 0.0; k < 3.0; k++) {
+      float u = o.x * (11.0 + k * 5.3) + k * 3.7;
+      float id = floor(u), r1 = hash(id + k * 31.0);
+      float tall = (0.05 + 0.2 * r1 * r1) * grove * step(0.3, hash(id * 3.0 + k));
+      float up = (o.y - ridge) / max(tall, 0.001);
+      float wide = (1.0 - up) * (0.2 + 0.16 * abs(fract(up * 7.0 + r1) - 0.5) + 0.1 * r1);
+      trees = max(trees, step(up, 1.0) * step(0.005, tall) * smoothstep(0.05, -0.05, abs(fract(u) - 0.5 + 0.16 * (r1 - 0.5)) - wide) * (0.65 + 0.35 * step(k, 0.5)));
+    }
+    trees *= step(ridge, o.y);
     float land = smoothstep(0.012, -0.012, o.y - ridge);
     float white = 1.0 - smoothstep(0.1, 0.35, uThaw);
-    float see = mix(sky, 0.16, trees);
-    see = mix(see, mix(0.13, 0.8, white), land);
+    float see = mix(sky, 0.05, trees);
+    see = mix(see, mix(0.07, 0.62, white), land);
     float level = mix(-0.75, 0.75, smoothstep(0.22, 0.86, uThaw)) + 0.012 * sin(o.x * 9.0 + uTime * 0.7);
     float sea = smoothstep(0.01, -0.01, o.y - level);
-    see = mix(see, 0.16 + 0.12 * tex(vec3(o.x * 0.3, o.y * 1.6 - uTime * 0.02, uTime * 0.03)).x + 0.3 * smoothstep(0.03, 0.0, abs(o.y - level)), sea);
+    see = mix(see, 0.08 + 0.12 * tex(vec3(o.x * 0.3, o.y * 1.6 - uTime * 0.02, uTime * 0.03)).x + 0.3 * smoothstep(0.03, 0.0, abs(o.y - level)), sea);
     float dirt = tex(vec3(h * 0.6, 0.2)).y * 0.6 + 0.4 * smoothstep(WR, WR * 0.4, length(h));
     float pass = smoothstep(0.2, 0.75, abs(h.x + uPass) + 0.25 * h.y);
     return uSky * bars * see * (0.45 + 0.75 * dirt) * (0.12 + 0.88 * pass) * 0.95;
@@ -345,11 +364,11 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
   bool block = dI < dT && dI < dF && dI < dR - 0.03;
 
   if (block) { alb = vec3(0.5, 0.62, 0.68); gloss = 1.0; icy = 1.0; }
-  else if (dT < dF && dT < dR - 0.03) {
+  else if (dT < dF && dT < 0.012 + 0.002 * t) {
     alb = mix(vec3(0.035, 0.04, 0.032), vec3(0.04, 0.036, 0.035), uB[c].y);
     alb = mix(alb, vec3(0.12, 0.05, 0.045), uB[c].z * 0.7) * (0.5 + n2.x);
     gloss = 0.35 + 0.4 * uB[c].z;
-  } else if (dF < dR - 0.03) { alb = uC[c].y == 2.0 && q.y > 0.4 && q.y < 0.7 ? vec3(0.34, 0.33, 0.29) : vec3(0.12, 0.09, 0.07); alb *= 0.5 + n2.y; }
+  } else if (dF < 0.012 + 0.002 * t) { alb = uC[c].y == 2.0 && q.y > 0.4 && q.y < 0.7 ? vec3(0.34, 0.33, 0.29) : vec3(0.12, 0.09, 0.07); alb *= 0.5 + n2.y; }
   else {
     wall = true;
     float damp = smoothstep(0.35, 0.7, n1.x + 0.35 * exp(-q.y * 1.2));
@@ -361,6 +380,8 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
     n = normalize(n + (fine.xyz - 0.5) * 0.34);
     alb *= 0.6 + 0.8 * fine.w;
     gloss *= smoothstep(0.35, 0.6, n1.w + 0.3 * (fine.x - 0.5)) * 1.6;
+    alb = mix(alb, vec3(0.085, 0.07, 0.062) * (0.4 + 1.2 * fine.w), uOther[c] * 0.85);
+    gloss = mix(gloss, 0.75, uOther[c]);
     ff = frost(p);
     alb = mix(alb, vec3(0.5, 0.58, 0.62), ff * 0.85); gloss = mix(gloss, 0.8, ff);
     g = grown(vec3(p.x - bend(p.z), p.yz));
@@ -426,7 +447,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
     vec3 through = uSky * 0.14 + uFar * 0.14 + uNear * 0.3 + lit * 0.12;
     vec3 deep = full ? inside(p, r, c, mid, through) : through * 0.6;
     col = mix(deep, col * 0.8, 0.16 + 0.68 * fres);
-  } else if (dT < dR) {
+  } else if (dT < 0.012 + 0.002 * t) {
     col += exp(-lights * 95.0) * lamp * vec3(1.0, 0.45, 0.13) * 7.0;
   }
 

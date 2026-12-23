@@ -21,6 +21,7 @@ export type Room = {
   where: number;
   bulb: number;
   dice: number;
+  other: number; // grown, not built
   known: number; // seconds it has been looked at
 };
 
@@ -70,6 +71,7 @@ export class World {
       figure: 0,
       branch: 0,
       dice: r(),
+      other: 0,
       lights: clamp(0.35 + stillness * 0.6 + longing * 0.3 - dread * 0.4),
       window: r() < seen * 0.4 ? 0 : window,
       kind: r() < 0.8 ? 1 + Math.floor(r() * 3) : 0,
@@ -109,10 +111,10 @@ export class World {
         room.known += dt;
         const near = 0.03 * dt;
         // Whatever it is taken for, it becomes, and is less of what it was.
-        room.figure = clamp(room.figure + near * (longing * 1.6 + dread * 0.4 - unrest * 0.5));
+        room.figure = clamp(room.figure + near * (0.75 + longing * 1.6 + dread * 0.4 - unrest * 0.9));
         room.branch = clamp(room.branch + near * (unrest * 1.8 + dread * 0.8 - longing * 0.2));
         room.lights = clamp(room.lights + near * (stillness + longing * 0.6 - dread * 1.5));
-        if (room.known < 16) {
+        if (room.known < 24) {
           if (room.known > 5) room.fir = clamp(room.fir - near * (0.6 + longing + unrest));
         } else {
           // Looked at for too long, it stops being anyone.
@@ -121,6 +123,10 @@ export class World {
           room.fir = clamp(room.fir + near * 0.9, 0, 0.75);
           if (room.ice < 0.75 - this.thaw) room.ice = clamp(room.ice + dt * 0.045);
         }
+      }
+      if (!inView(room) || shut || Math.abs(id - here) > 1) {
+        const goal = clamp((seen * 1.5 + dread * 0.5 + this.thaw * 0.4 - 0.55) * (0.5 + room.dice));
+        room.other += (goal - room.other) * (1 - Math.exp(-dt / 6));
       }
       if (room.known === 0 && id !== here) {
         const goal = this.becoming(room.dice);
@@ -174,7 +180,7 @@ export class World {
     for (const room of this.rooms.values()) Object.assign(room, { ice: 1, known: 0 });
   }
 
-  pack(base: number): { a: Float32Array; b: Float32Array; c: Float32Array; spots: Float32Array } {
+  pack(base: number): { a: Float32Array; b: Float32Array; c: Float32Array; spots: Float32Array; other: Float32Array } {
     const a = new Float32Array(CELLS * 4);
     const b = new Float32Array(CELLS * 4);
     const c = new Float32Array(CELLS * 4);
@@ -184,6 +190,7 @@ export class World {
       b.set([r.fir, r.figure, r.branch, r.lights], i * 4);
       c.set([r.window, r.kind, r.where, r.bulb], i * 4);
     }
-    return { a, b, c, spots: Float32Array.from(this.spots.flatMap((s) => [s.x, s.y, s.z, s.w])) };
+    const other = Float32Array.from({ length: CELLS }, (_, i) => this.room(base + i).other);
+    return { a, b, c, other, spots: Float32Array.from(this.spots.flatMap((s) => [s.x, s.y, s.z, s.w])) };
   }
 }

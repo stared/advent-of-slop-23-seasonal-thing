@@ -133,6 +133,7 @@ const start = (gl: WebGL2RenderingContext): void => {
   let old: Vec = [0, 0, 1];
   let speed = 0;
   let wasDown = false;
+  let lean = 0;
 
   const draw = (stamp: number): void => {
     requestAnimationFrame(draw);
@@ -205,6 +206,8 @@ const start = (gl: WebGL2RenderingContext): void => {
         rapt = far < 2.7;
       }
     }
+
+    lean += (clamp(gx, -1, 1) * 0.16 - lean) * (1 - Math.exp(-dt * 0.55));
 
     // Eyes
     const long = point.touch && point.down && point.moved < 0.04 && stamp - point.since > 450;
@@ -288,12 +291,12 @@ const start = (gl: WebGL2RenderingContext): void => {
     const { angle, far } = toThing(world.room(here));
     const near = clamp(1 - far / 4) * (0.5 + 0.5 * clamp(1.5 - angle));
     const under = eye.y < world.water;
-    sound?.hear({ thaw: world.thaw, near, under, shut, mind });
+    sound?.hear({ thaw: world.thaw, near, under, shut, stare, mind });
 
     // Drawing
     if (!now || !then || !mixed) return;
     const base = here - 3;
-    const { a: ra, b: rb, c: rc, spots } = world.pack(base);
+    const { a: ra, b: rb, c: rc, spots, other } = world.pack(base);
     const [sky, distant, around] = season(world.thaw);
     gl.viewport(0, 0, now.width, now.height);
     gl.bindFramebuffer(gl.FRAMEBUFFER, now.buffer);
@@ -320,6 +323,8 @@ const start = (gl: WebGL2RenderingContext): void => {
     gl.uniform4fv(place.at('uB'), rb);
     gl.uniform4fv(place.at('uC'), rc);
     gl.uniform4fv(place.at('uSpot'), spots);
+    gl.uniform1fv(place.at('uOther'), other);
+    one('uLean', lean);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, mixed.buffer);
