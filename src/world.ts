@@ -77,7 +77,7 @@ export class World {
     };
     if (room.kind > 0 && r() < seen * 0.7 + unrest * 0.2) room.kind += 3;
     if (winters === 0 && this.thaw < 0.2) {
-      if (id === 0) Object.assign(room, { x: -0.95, z: 0.1, fir: 1, lights: 0.9, figure: 0, branch: 0, kind: 1, where: 0.88, bulb: 0, window: 1 });
+      if (id === 0) Object.assign(room, { x: -1.0, z: 0.75, fir: 1, lights: 0.9, figure: 0, branch: 0, kind: 1, where: 0.88, bulb: 0, window: 1 });
       if (id === 1) Object.assign(room, { kind: 2, bulb: 0, window: -1 });
       if (id === 2) Object.assign(room, { bulb: 0.9 });
     }

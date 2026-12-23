@@ -85,15 +85,17 @@ float fir(vec3 p, float g) {
 }
 
 float figure(vec3 p, float g, float wrong) {
-  float up = clamp((p.y - 0.05) / 1.3, 0.0, 1.0);
-  float sway = sin(uTime * 0.35) * 0.02;
-  p.x -= sway * up;
-  float d = length(vec3(p.x, p.y - clamp(p.y, 0.05, 1.35), p.z * 1.35)) - mix(0.27, 0.15, up);
+  float up = clamp(p.y / 1.4, 0.0, 1.0);
+  p.x -= sin(uTime * 0.35) * 0.02 * up;
+  float fold = sin(atan(p.z, p.x) * 9.0 + p.y * 1.5) * 0.012 * (1.0 - up);
+  float d = length(vec3(p.x, p.y - clamp(p.y, 0.0, 1.3), p.z * 1.45)) - mix(0.27, 0.135, smoothstep(0.0, 0.75, up)) - fold;
   vec3 q = vec3(abs(p.x), p.y, p.z);
-  d = smin(d, rod(q, vec3(0, 1.41, 0), vec3(0.17, 1.37, 0), 0.085), 0.1);
-  d = smin(d, rod(q, vec3(0.23, 1.33, 0), vec3(0.27 + wrong * 0.1, 0.72 - wrong * 0.55, 0.05), 0.05), 0.06);
-  d = smin(d, length((p - vec3(0.02, 1.66 + wrong * 0.12, 0.05)) * vec3(1.1, 0.88, 1.0)) - 0.112, 0.09);
-  return d + (1.0 - g) * 0.3;
+  d = smin(d, rod(q, vec3(0, 1.38, 0), vec3(0.19, 1.33, 0), 0.062), 0.1);
+  d = smin(d, rod(q, vec3(0.225, 1.31, 0), vec3(0.25 + wrong * 0.12, 0.98 - wrong * 0.2, 0.02), 0.042), 0.05);
+  d = smin(d, rod(q, vec3(0.25 + wrong * 0.12, 0.98 - wrong * 0.2, 0.02), vec3(0.235 + wrong * 0.05, 0.64 - wrong * 0.5, 0.07), 0.03), 0.03);
+  d = smin(d, rod(p, vec3(0, 1.38, 0), vec3(0.01, 1.52, 0.03), 0.048), 0.05);
+  d = smin(d, length((p - vec3(0.015, 1.61 + wrong * 0.1, 0.06)) * vec3(1.12, 0.86, 0.95)) - 0.088, 0.04);
+  return d * 0.8 + (1.0 - g) * 0.28;
 }
 
 // It starts from where the shoulders would be.
@@ -244,11 +246,11 @@ float march(vec3 ro, vec3 rd, float t, float far, int steps) {
 
 vec3 normal(vec3 p, float e) {
   vec2 k = vec2(1, -1);
-  return normalize(k.xyy * map(p + k.xyy * e) + k.yyx * map(p + k.yyx * e)
+  return normalize(vec3(0, 1e-6, 0) + k.xyy * map(p + k.xyy * e) + k.yyx * map(p + k.yyx * e)
     + k.yxy * map(p + k.yxy * e) + k.xxx * map(p + k.xxx * e));
 }
 
-vec3 sunDir(int c) { return normalize(vec3(uC[c].x, 0.5, 0.34 + 0.1 * float(c % 2))); }
+vec3 sunDir(int c) { return normalize(vec3(uC[c].x, 0.5, -0.36)); }
 
 // How much of the light of the window reaches q (in its own room)
 float beam(vec3 q, int c) {
@@ -316,7 +318,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
 
   if (block) { alb = vec3(0.5, 0.62, 0.68); gloss = 1.0; icy = 1.0; }
   else if (dT < dF && dT < dR - 0.03) {
-    alb = mix(vec3(0.035, 0.04, 0.032), vec3(0.075, 0.06, 0.052), uB[c].y);
+    alb = mix(vec3(0.035, 0.04, 0.032), vec3(0.04, 0.036, 0.035), uB[c].y);
     alb = mix(alb, vec3(0.12, 0.05, 0.045), uB[c].z * 0.7) * (0.5 + n2.x);
     gloss = 0.35 + 0.4 * uB[c].z;
   } else if (dF < dR - 0.03) { alb = uC[c].y == 2.0 && q.y > 0.4 && q.y < 0.7 ? vec3(0.34, 0.33, 0.29) : vec3(0.12, 0.09, 0.07); alb *= 0.5 + n2.y; }
@@ -370,10 +372,10 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
     lit += vec3(1.0, 0.5, 0.18) * bulb * (max(dot(n, e), 0.0) * 1.1 + gloss * pow(max(dot(reflect(rd, n), e), 0.0), 30.0)) / (0.12 + r2);
   }
   // Light from the far end of the row, and a little from nowhere
-  lit += uFar * 0.32 * max(n.z * -0.6 + 0.4, 0.0) + uNear * (0.3 + 0.2 * n.y);
+  lit += uFar * 0.3 * max(n.z * -0.6 + 0.4, 0.0) + uNear * (0.22 + 0.14 * n.y);
   if (uB[c].w > 0.01) {
     vec3 e = vec3(uA[c].x, 1.0, uA[c].y) - q;
-    lit += vec3(1.0, 0.42, 0.12) * uB[c].w * 0.22 / (0.25 + dot(e, e));
+    lit += vec3(1.0, 0.42, 0.12) * uB[c].w * uB[c].x * 0.14 / (0.35 + dot(e, e));
   }
 
   vec3 col = alb * lit * ao;
@@ -402,7 +404,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
 vec3 fogged(vec3 col, vec3 rd, float t) {
   float ahead = smoothstep(-0.3, 1.0, rd.z);
   vec3 f = mix(uNear * 0.35, uFar, ahead * ahead);
-  return mix(col, f, 1.0 - exp(-t * t * 0.0042 - t * 0.018));
+  return mix(col, f, 1.0 - exp(-t * t * 0.0042 - t * 0.004));
 }
 
 void main() {
@@ -413,12 +415,12 @@ void main() {
   vec3 ro = uCam;
   bool under = ro.y < uWater;
 
-  float t = march(ro, rd, 0.03, 24.0, 96);
+  float t = march(ro, rd, 0.03, 20.5, 100);
   float tw = (uWater - ro.y) / rd.y;
   bool surface = tw > 0.0 && tw < t && uWater > 0.005;
 
-  vec3 col = t < 24.0 ? shade(ro + rd * t, rd, t, true) : uFar;
-  vec3 murk = uSky * vec3(0.05, 0.1, 0.09) + uFar * vec3(0.1, 0.2, 0.18) + uNear * 0.3;
+  vec3 col = t < 20.5 ? shade(ro + rd * t, rd, t, true) : uFar;
+  vec3 murk = uSky * vec3(0.012, 0.024, 0.02) + uFar * vec3(0.05, 0.1, 0.085) + uNear * 0.2;
   float reach = t;
 
   if (surface) {
@@ -443,7 +445,7 @@ void main() {
   }
   if (under) {
     float d = surface ? tw : t;
-    col = mix(murk * 1.6 + uFar * 0.25 * vec3(0.4, 0.9, 0.85), col * vec3(0.5, 0.95, 0.9), exp(-d * vec3(0.5, 0.26, 0.27)));
+    col = mix(murk * 1.5 + uFar * 0.22 * smoothstep(-0.4, 1.0, rd.z) * vec3(0.4, 0.9, 0.85), col * vec3(0.5, 0.95, 0.9), exp(-d * vec3(0.5, 0.26, 0.27)));
   } else col = fogged(col, rd, reach);
 
   // Air: the light of the windows and the lamps, on dust or on snow
@@ -454,8 +456,8 @@ void main() {
     int c = cellOf(p.z);
     vec3 q = vec3(p.x - bend(p.z), p.y, p.z - (float(c + uBase) + 0.5) * L);
     float n = tex(p * 0.09 + vec3(0, -uTime * 0.006, uTime * 0.004)).x;
-    float m = smoothstep(0.25, 0.8, n);
-    air += uSky * beam(q, c) * m * 0.34 * dt * exp(-dt * float(i) * 0.09);
+    float m = 0.12 + smoothstep(0.35, 0.75, n);
+    air += uSky * beam(q, c) * m * 0.17 * dt * exp(-dt * float(i) * 0.09);
     if (uC[c].w > 0.01) { vec3 e = q - bulbAt(c); air += vec3(1.0, 0.45, 0.15) * uC[c].w * 0.035 * dt / (0.03 + dot(e, e)); }
   }
   col += air;

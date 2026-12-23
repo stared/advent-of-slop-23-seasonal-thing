@@ -42,7 +42,7 @@ const start = (gl: WebGL2RenderingContext): void => {
   if (import.meta.env.DEV) Object.assign(window, { place: { mind, world, eye: () => eye } });
 
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.35 : 1;
-  const eye = { x: 0, y: 1.6, z: 0.75, yaw: 0, pitch: -0.02, turn: 0, push: 0 };
+  const eye = { x: 0, y: 1.6, z: 0.45, yaw: 0, pitch: -0.02, turn: 0, push: 0 };
   // Where the pointer is, from -1 to 1
   const point = { x: 0, y: 0, down: false, touch: false, moved: 0, since: 0 };
   const held = new Set<string>();
@@ -166,7 +166,7 @@ const start = (gl: WebGL2RenderingContext): void => {
     const right: Vec = [Math.cos(a), 0, Math.sin(a)];
     const up: Vec = [Math.sin(a) * Math.sin(b), Math.cos(b), -Math.cos(a) * Math.sin(b)];
     const wide = innerWidth / innerHeight;
-    const zoom = wide < 1 ? 1.05 : 1.2;
+    const zoom = wide < 1 ? 0.95 : 1.02;
     const gx = mouse || point.down ? point.x : 0;
     const gy = mouse || point.down ? point.y : 0;
     const raw = [0, 1, 2].map((i) => (right[i] ?? 0) * gx * wide * 0.5 + (up[i] ?? 0) * gy * 0.5 + (forward[i] ?? 0) * zoom) as Vec;
