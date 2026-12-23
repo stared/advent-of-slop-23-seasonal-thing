@@ -42,7 +42,7 @@ const start = (gl: WebGL2RenderingContext): void => {
   if (import.meta.env.DEV) Object.assign(window, { place: { mind, world, eye: () => eye } });
 
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.35 : 1;
-  const eye = { x: 0, y: 1.6, z: 0.45, yaw: 0, pitch: -0.02, turn: 0, push: 0 };
+  const eye = { x: 0, y: 1.6, z: 0.3, yaw: 0, pitch: -0.02, turn: 0, push: 0 };
   // Where the pointer is, from -1 to 1
   const point = { x: 0, y: 0, down: false, touch: false, moved: 0, since: 0 };
   const held = new Set<string>();
@@ -259,6 +259,7 @@ const start = (gl: WebGL2RenderingContext): void => {
     // Walking is looking ahead.
     const ahead = Math.cos(eye.yaw + tangent);
     let pace = 0.4 * Math.sign(ahead) * clamp((Math.abs(gaze[2]) - 0.8) / 0.18) * (rapt ? 0 : looked !== null ? 0.5 : 1);
+    pace *= clamp((clock - 6) / 5); // at first, only look
     if (held.has('ArrowUp') || held.has('KeyW')) pace = 0.75 * Math.sign(ahead);
     if (held.has('ArrowDown') || held.has('KeyS')) pace = -0.6 * Math.sign(ahead);
     pace = (pace + eye.push * Math.sign(ahead)) * (shut ? 0 : 1) * (1 - 0.45 * clamp(world.water));

@@ -1,32 +1,30 @@
 # Seasonal thing
 
-Day 23 of [Advent of AI Slop](https://advent-of-slop.quesma.com): one small web page a day, 1 to 24 December
-2026, built with any AI tool and published on your own GitHub Pages. One copy of this template per day.
+Day 23 of [Advent of AI Slop](https://advent-of-slop.quesma.com), December 2026.
 
-1. **Use this template** (the green button above) to make your own copy. Owner: you. Visibility: public. Name: the
-   one shown behind the day's door, such as `advent-of-slop-01-living-fishtank`.
-2. Switch on publishing, as below.
-3. Tell your coding agent what you want to build, and give it the instructions shown next to the day's idea.
+**[Open it](https://stared.github.io/advent-of-slop-23-seasonal-thing/)**, in the dark, with sound.
 
-## Publishing
+A row of rooms under the ice. Something in there is thawing. There are no words in it and nothing is explained,
+here neither.
 
-Every push to `main` publishes the page at `https://<you>.github.io/<repository>/`. GitHub needs it switched on
-once per repository:
+## Sources
 
-- **Settings > Pages > Source: GitHub Actions**
-- or, with the GitHub CLI: `gh api -X POST "repos/{owner}/{repo}/pages" -f build_type=workflow`
+No pictures, models or recordings: everything seen is a distance field in one WebGL2 shader, everything heard is
+synthesised with Web Audio. The melody is "Stille Nacht" by F. X. Gruber (1818, public domain), as far as anyone
+remembers it.
 
-If a "Publish" run failed before that, open it in the **Actions** tab and press **Re-run all jobs**.
+In the spirit of SOMA, Amnesia, The Thing, Solaris, Stalker, The Vanishing of Ethan Carter and Lem's Memoirs Found
+in a Bathtub. Their trailers were watched for pacing, light and colour; nothing from them is used.
 
-## More
+## How it was made
 
-Step by step, from no GitHub account at all: [how to start](https://advent-of-slop.quesma.com/start/).
+Claude Opus 5.6 in Claude Code, in about an hour, from a short brief. Other agents, with no part in the making,
+reviewed screenshots between rounds. Tokens used: TOKENS.
 
-It is Vite and TypeScript with pnpm, and a workflow that publishes every push to `main`. What you build is yours
-to choose. Details for you and your agent: [AGENTS.md](AGENTS.md).
+## Running it
 
 ```sh
 pnpm install
-pnpm dev      # http://localhost:5173/
+pnpm dev
 pnpm build
 ```

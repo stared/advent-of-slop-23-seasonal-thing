@@ -40,6 +40,7 @@ const float H = 3.3;
 const float WY = 1.85;
 const float WR = 0.78;
 
+float slack = 0.0; // while marching: how much relief a wall may turn out to have
 float tip; // distance to the nearest small light, set by thing()
 
 mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
@@ -60,7 +61,7 @@ int cellOf(float z) { return clamp(int(floor(z / L)) - uBase, 0, ${CELLS - 1}); 
 float fir(vec3 p, float g) {
   float top = 2.25 * g;
   if (g < 0.03) return 9.0;
-  float d = rod(p, vec3(0), vec3(0, top, 0), 0.03 * g);
+  float d = rod(p, vec3(0), vec3(0, top, 0), 0.03 * g * (1.15 - p.y / top));
   float gap = 0.2 * g;
   float row = clamp(round((p.y + 0.06) / gap), 2.0, 10.0);
   for (float k = -1.0; k <= 1.0; k++) {
@@ -78,8 +79,8 @@ float fir(vec3 p, float g) {
     float along = clamp(q.x / max(far, 0.01), 0.0, 1.0);
     vec3 c = vec3(along * far, -0.3 * far * along * along, 0.0);
     vec3 e = q - c;
-    d = min(d, length(e * vec3(1.0, 1.35, 0.55)) - (0.05 * (1.0 - along * 0.75)) * g);
-    if (hash(r * 3.0 + mod(id, n) * 11.0) > 0.45) tip = min(tip, length(q - vec3(far, -0.3 * far - 0.03, 0.0)));
+    d = min(d, length(e * vec3(1.0, 1.35, 0.55)) - (0.033 * (1.0 - along * 0.8) + 0.02 * (tex(p * 2.6).x - 0.5)) * g);
+    if (hash(r * 3.0 + mod(id, n) * 11.0) > 0.7) tip = min(tip, length(q - vec3(far, -0.3 * far - 0.03, 0.0)));
   }
   return d * 0.6;
 }
@@ -103,10 +104,12 @@ float branching(vec3 p, float g) {
   if (g < 0.04) return 9.0;
   p.y -= 1.15;
   p /= g;
-  float d = 9.0, s = 1.0, len = 0.42;
+  float d = 9.0, s = 1.0, len = 0.42, thick = 0.034;
   for (int i = 0; i < 6; i++) {
-    d = min(d, rod(p, vec3(0), vec3(0, len, 0), 0.036) / s);
+    d = min(d, rod(p, vec3(0), vec3(0, len, 0), thick) / s);
+    thick *= 0.93;
     p.y -= len;
+    p.xz += vec2(0.05, -0.035) * sin(float(i) * 2.4 + 0.7);
     p.xz = abs(p.xz);
     p.xy *= rot(0.5 + 0.05 * sin(uTime * 0.2 + float(i)));
     p.xz *= rot(0.9);
@@ -134,11 +137,11 @@ float iceBlock(vec3 p, int c) {
   float i = uA[c].w;
   if (i < 0.04) return 9.0;
   p -= vec3(uA[c].x, 0.0, uA[c].y);
-  float d = box(p - vec3(0, 1.12 * i, 0), vec3(0.62, 1.2, 0.55) * i) - 0.18;
+  float d = box(p - vec3(0, 1.12 * i * sqrt(i), 0), vec3(0.62, 1.2 * i * sqrt(i), 0.55) * vec3(0.45 + 0.55 * i, 1, 0.45 + 0.55 * i)) - 0.18 * min(1.0, i * 2.5);
   if (d > 0.5) return d;
   vec4 n = tex(p * 0.22 + float(c + uBase) * 0.37);
   vec4 m = tex(p * vec3(0.7, 0.25, 0.7) + 0.5);
-  return (d + (n.x - 0.5) * 0.75 + (m.y - 0.5) * 0.18) * 0.7;
+  return (d + ((n.x - 0.5) * 0.75 + (m.y - 0.5) * 0.18) * min(1.0, 0.25 + i)) * 0.7;
 }
 
 float furniture(vec3 p, int c) {
@@ -217,14 +220,17 @@ float map(vec3 p) {
   int c = cellOf(p.z);
   float lz = p.z - (float(c + uBase) + 0.5) * L;
   float d = shell(p, c, lz);
-  if (d < 0.35 && abs(p.x) < W) {
+  float rim = 1.0; // nothing grows over the glass
+  if (sign(p.x) == uC[c].x) rim = smoothstep(0.02, 0.3, length(vec2(lz, p.y - WY)) - WR);
+  if (d >= 0.35) d -= slack;
+  else if (abs(p.x) < W) {
     vec4 n = tex(p * 0.27);
-    d -= frost(p) * (0.05 + 0.2 * n.z);
+    d -= frost(p) * (0.05 + 0.2 * n.z) * rim;
     d += (n.w - 0.5) * 0.03;
     vec2 g = grown(p);
     if (g.x + g.y > 0.02) {
-      d -= g.y * veins(p) * 0.15;
-      d -= g.x * (0.04 + 0.13 * tex(p * 1.3).x);
+      d -= g.y * veins(p) * 0.15 * rim;
+      d -= g.x * (0.02 + 0.09 * tex(p * 1.3).x + 0.05 * tex(p * 4.0).y) * rim;
     }
   }
   vec3 q = vec3(p.x, p.y, lz);
@@ -236,12 +242,14 @@ float map(vec3 p) {
 }
 
 float march(vec3 ro, vec3 rd, float t, float far, int steps) {
+  slack = 0.26;
   for (int i = 0; i < steps; i++) {
     float d = map(ro + rd * t);
     if (d < 0.0012 * t + 0.0008) break;
     t += d * 0.85;
     if (t > far) break;
   }
+  slack = 0.0;
   return t;
 }
 
@@ -276,7 +284,7 @@ vec3 inside(vec3 p, vec3 rd, int c, float mid, vec3 surface) {
   for (int i = 0; i < 30; i++) {
     vec3 q = p + rd * t;
     d = thing(vec3(q.x - bend(q.z), q.y, q.z - mid), c);
-    glow += exp(-tip * 26.0) * 0.16;
+    glow += exp(-tip * 48.0) * 0.3 + exp(-tip * 11.0) * 0.018;
     if (d < 0.004 || t > 2.2) break;
     t += max(d * 0.8, 0.02);
   }
@@ -286,9 +294,9 @@ vec3 inside(vec3 p, vec3 rd, int c, float mid, vec3 surface) {
   vec4 cracks = tex((p + rd * 0.12) * 0.9);
   float crack = smoothstep(0.035, 0.0, abs(cracks.x - 0.5)) * smoothstep(0.4, 0.7, n.y);
   vec3 body = surface * (0.35 + 0.75 * n.x) * exp(-depth * vec3(0.75, 0.42, 0.34));
-  vec3 col = mix(body + surface * 0.18, vec3(0.006, 0.008, 0.009), hit * exp(-depth * 0.75));
-  col += surface * crack * 0.35;
-  return col + glow * uB[c].w * vec3(1.0, 0.46, 0.13) * 0.9;
+  vec3 col = mix(body + surface * 0.08, vec3(0.006, 0.008, 0.009), hit * exp(-depth * 0.75));
+  col += surface * crack * 0.13;
+  return col + glow * uB[c].w * smoothstep(0.1, 0.6, uB[c].x) * vec3(1.0, 0.46, 0.13) * 0.9;
 }
 
 vec3 shade(vec3 p, vec3 rd, float t, bool full) {
@@ -309,12 +317,14 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
 
   vec3 n = normal(p, 0.004 + 0.002 * t);
   float dT = thing(q, c);
+  float lamp = uB[c].w * smoothstep(0.1, 0.6, uB[c].x);
   float lights = tip;
   float dI = iceBlock(q, c), dF = furniture(q, c), dR = shell(q, c, q.z);
   vec4 n1 = tex(p * 0.31), n2 = tex(p * 1.1);
   vec3 alb; float gloss = 0.15, icy = 0.0;
   vec2 g = vec2(0);
   float ff = 0.0;
+  bool wall = false;
   bool block = dI < dT && dI < dF && dI < dR - 0.03;
 
   if (block) { alb = vec3(0.5, 0.62, 0.68); gloss = 1.0; icy = 1.0; }
@@ -324,24 +334,33 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
     gloss = 0.35 + 0.4 * uB[c].z;
   } else if (dF < dR - 0.03) { alb = uC[c].y == 2.0 && q.y > 0.4 && q.y < 0.7 ? vec3(0.34, 0.33, 0.29) : vec3(0.12, 0.09, 0.07); alb *= 0.5 + n2.y; }
   else {
+    wall = true;
     float damp = smoothstep(0.35, 0.7, n1.x + 0.35 * exp(-q.y * 1.2));
-    alb = mix(vec3(0.33, 0.33, 0.29), vec3(0.11, 0.115, 0.1), damp);
+    alb = mix(vec3(0.38, 0.37, 0.32), vec3(0.09, 0.095, 0.082), damp);
     if (q.y < 1.25 + 0.05 * n2.x && abs(q.y - 1.28) > 0.02) alb = mix(alb, vec3(0.09, 0.16, 0.14), 0.65 * smoothstep(0.62, 0.45, n1.y));
     alb *= 0.45 + 0.9 * n2.z;
     if (n.y > 0.7) { alb *= 0.45; gloss = 0.5; }
+    vec4 fine = tex(p * 4.7);
+    n = normalize(n + (fine.xyz - 0.5) * 0.34);
+    alb *= 0.6 + 0.8 * fine.w;
+    gloss *= smoothstep(0.35, 0.6, n1.w + 0.3 * (fine.x - 0.5)) * 1.6;
     ff = frost(p);
     alb = mix(alb, vec3(0.5, 0.58, 0.62), ff * 0.85); gloss = mix(gloss, 0.8, ff);
     g = grown(vec3(p.x - bend(p.z), p.yz));
     float v = veins(vec3(p.x - bend(p.z), p.yz));
-    alb = mix(alb, vec3(0.07, 0.13, 0.035) * (0.5 + 1.6 * n2.x), smoothstep(0.08, 0.4, g.x));
-    alb = mix(alb, vec3(0.1, 0.028, 0.024), smoothstep(0.1, 0.5, g.y * (0.35 + v)));
+    alb = mix(alb, vec3(0.07, 0.13, 0.035) * (0.5 + 1.6 * n2.x), smoothstep(0.16, 0.3, g.x + 0.2 * (fine.y - 0.5)));
+    alb = mix(alb, vec3(0.1, 0.028, 0.024), smoothstep(0.2, 0.32, g.y * (0.35 + v) + 0.1 * (fine.y - 0.5)));
     gloss = mix(gloss, 0.95, g.y);
   }
 
   float ao = 1.0;
   if (full) {
-    ao = clamp(map(p + n * 0.1) / 0.1, 0.0, 1.0) * 0.25 + clamp(map(p + n * 0.24) / 0.24, 0.0, 1.0) * 0.35 + clamp(map(p + n * 0.6) / 0.6, 0.0, 1.0) * 0.4;
-    ao = ao * ao * (3.0 - 2.0 * ao);
+    ao = clamp(map(p + n * 0.1) / 0.1, 0.0, 1.0) * 0.1 + clamp(map(p + n * 0.24) / 0.24, 0.0, 1.0) * 0.25 + clamp(map(p + n * 0.6) / 0.6, 0.0, 1.0) * 0.65;
+    if (wall) {
+      vec3 m = vec3(W - abs(q.x), q.y, H - q.y);
+      float second = max(min(m.x, m.y), min(max(m.x, m.y), m.z));
+      ao *= mix(0.3, 1.0, smoothstep(0.0, 0.4, second));
+    }
     ao = 0.15 + 0.85 * ao;
   }
 
@@ -374,10 +393,10 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
     lit += vec3(1.0, 0.5, 0.18) * bulb * (max(dot(n, e), 0.0) * 1.1 + gloss * pow(max(dot(reflect(rd, n), e), 0.0), 30.0)) / (0.12 + r2);
   }
   // Light from the far end of the row, and a little from nowhere
-  lit += uFar * 0.3 * max(n.z * -0.6 + 0.4, 0.0) + uNear * (0.22 + 0.14 * n.y);
+  lit += uFar * 0.3 * max(n.z * -0.6 + 0.4, 0.0) + uNear * (0.14 + 0.09 * n.y);
   if (uB[c].w > 0.01) {
     vec3 e = vec3(uA[c].x, 1.0, uA[c].y) - q;
-    lit += vec3(1.0, 0.42, 0.12) * uB[c].w * uB[c].x * 0.14 / (0.35 + dot(e, e));
+    lit += vec3(1.0, 0.42, 0.12) * lamp * 0.14 / (0.35 + dot(e, e));
   }
 
   vec3 col = alb * lit * ao;
@@ -389,24 +408,24 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
     if (dot(r, r) < 0.1) r = rd;
     vec3 through = uSky * 0.14 + uFar * 0.14 + uNear * 0.3 + lit * 0.12;
     vec3 deep = full ? inside(p, r, c, mid, through) : through * 0.6;
-    col = mix(deep, col * 0.8, 0.22 + 0.5 * fres);
+    col = mix(deep, col * 0.8, 0.16 + 0.68 * fres);
   } else if (dT < dR) {
-    col += exp(-lights * 40.0) * uB[c].w * vec3(1.0, 0.45, 0.13) * 2.0;
+    col += exp(-lights * 95.0) * lamp * vec3(1.0, 0.45, 0.13) * 7.0;
   }
   col += g.y * vec3(0.16, 0.012, 0.008) * uPulse * n2.x * 0.7;
 
   // Under the water line: light moving on things
   if (q.y < uWater) {
     float a = tex(vec3(q.xz * 0.35 + uTime * 0.02, uTime * 0.03)).x, b = tex(vec3(q.zx * 0.41 - uTime * 0.016, 0.4 + uTime * 0.021)).y;
-    col *= 0.7 + 3.0 * smoothstep(0.09, 0.0, abs(a - b));
+    col *= 0.75 + 1.7 * smoothstep(0.045, 0.0, abs(a - b));
   }
   return col;
 }
 
 vec3 fogged(vec3 col, vec3 rd, float t) {
   float ahead = smoothstep(-0.3, 1.0, rd.z);
-  vec3 f = mix(uNear * 0.35, uFar, ahead * ahead);
-  return mix(col, f, 1.0 - exp(-t * t * 0.0042 - t * 0.004));
+  vec3 f = mix(uNear * 0.2, uFar, ahead * ahead) * mix(0.55, 1.0, smoothstep(8.0, 18.0, t));
+  return mix(col, f, 1.0 - exp(-t * t * 0.0036));
 }
 
 void main() {
@@ -517,7 +536,7 @@ void main() {
   c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
   c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
   float n = hash(gl_FragCoord.xy + fract(uTime) * 311.0) + hash(gl_FragCoord.xy * 1.3 - fract(uTime * 1.7) * 173.0) - 1.0;
-  c += n * (0.03 + 0.03 * uSeen) * (0.35 + 1.0 - g);
+  c += n * (0.022 + 0.016 * uSeen) * (0.35 + 1.0 - g);
 
   // Eyelids
   float y = abs(gl_FragCoord.y / uRes.y - 0.5) * 2.0 + 0.16 * pow(abs(v.x) * 2.0, 2.0);
