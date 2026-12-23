@@ -428,15 +428,19 @@ export const hang = (room: Room): number => {
 };
 
 // Where one begins. The first time it is a tree.
-// When it has frozen again, it is somebody: about where the tree was, and with its light.
-export const opening = (first: boolean, again = false): Room => {
+// After the first winter it is somebody, about where the tree was, and with its light. After the second it is the house,
+// and who is in its window. After the third there is no one, but there has been. Then any of it.
+export const opening = (first: boolean, winters = 0): Room => {
+  const again = winters > 3 ? pick([0, 1, 2, 3]) : winters;
   const room = blank('plain');
   Object.assign(room, { w: 2.5, d: 3.4, h: 3.3, cold: 0.85, x: -1.0, z: 0.75, lights: 0.95, form: 1, seed: 0.37 });
   room.what = first ? 0 : pick([1, 2, 4]);
   if (room.what === 4) Object.assign(room, { form: 0, figure: 0.9 });
-  if (again) Object.assign(room, { what: 0, form: 0, figure: 1, lights: 1 });
+  if (again === 1) Object.assign(room, { what: 0, form: 0, figure: 1, lights: 1, facing: 0.31 });
+  if (again === 2) Object.assign(room, { what: 1, form: 0.95, figure: 0, lights: 1 });
+  if (again === 3) room.what = 5;
   room.window = { side: 1, z: 0, y: 1.85, r: 0.78 };
-  room.furn = { kind: first || again ? 1 : pick([1, 2, 3]), x: 1.35, z: 1.5, turn: again ? 4.4 : 8 };
+  room.furn = { kind: again === 3 ? 2 : first || again ? 1 : pick([1, 2, 3]), x: 1.35, z: 1.5, turn: again === 3 ? 0 : again ? 4.4 : 8 };
   room.doors = [door(2, 0.1), door(1, -2.0), { ...door(3, 0), shut: true }];
   blockOf(room, 1.12);
   room.visited = true;

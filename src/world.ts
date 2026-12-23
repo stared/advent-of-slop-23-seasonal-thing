@@ -59,7 +59,7 @@ export class World {
   private tide = 0; // the height the water is reckoned from
 
   constructor(private mind: Mind, first: boolean) {
-    this.here = opening(first);
+    this.here = opening(first, mind.winters);
     this.whatsLately = [this.here.what];
     this.grow(9);
     this.look({ x: 0, y: 1.6, z: -2.4 }, [0, 0, 1], 1);
@@ -681,7 +681,7 @@ export class World {
     this.past = [];
     this.crossed = 0;
     this.kindsLately = ['plain'];
-    this.here = opening(false, true);
+    this.here = opening(false, this.mind.winters);
     this.tide = 0;
     this.whatsLately = [this.here.what];
     for (const spot of this.spots) Object.assign(spot, { room: null, w: 0 });
