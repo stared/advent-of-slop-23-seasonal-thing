@@ -165,6 +165,11 @@ export class Sound {
     this.tone(this.ctx.currentTime, 62, 28, 0.9, 2.4, 0.35, Math.random() - 0.5, 0.3);
   }
 
+  // Only while something is being pressed may it begin
+  wake(): void {
+    if (this.ctx.state !== 'running' && !document.hidden) void this.ctx.resume().catch(() => {});
+  }
+
   pause(quiet: boolean): void {
     void (quiet ? this.ctx.suspend() : this.ctx.resume());
   }

@@ -87,6 +87,7 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
 
   const wake = (): void => {
     sound ??= new Sound();
+    sound.wake();
   };
   const look = (dx: number, dy: number, rate: number): void => {
     eye.turn -= dx * rate;
@@ -116,6 +117,7 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
     if (!finger.walks) look(-dx, -dy, 0.0055); // the room is dragged, not the head
   });
   const lift = (e: PointerEvent): void => {
+    if (e.type === 'pointerup' && e.target === canvas) wake(); // on a phone it may not be heard before a finger is lifted
     if (e.pointerType === 'mouse') pressed = 0;
     fingers.delete(e.pointerId);
   };
@@ -139,23 +141,28 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
   document.addEventListener('visibilitychange', () => {
     sound?.pause(document.hidden);
     keep(mind);
+    skipped = true;
     if (document.hidden) return;
     // It went on without you.
     lid = 1;
     for (const { room } of world.sights) world.slip(room);
   });
 
-  const most = Math.min(1, 1120 / (innerWidth * Math.min(devicePixelRatio, 2)));
+  const cap = (): number => Math.min(1, 1120 / (Math.max(innerWidth, 320) * Math.min(devicePixelRatio, 2)));
+  let most = cap();
   let scale = most;
   let fine = most;
   let kept = 0; // seconds since that was last changed
-  let slower = Infinity; // how slow it was then
+  let cuts = 0; // how often it was cut for nothing
+  let [slower, fuller] = [1, most]; // how slow it was before that, and how large
   let now: Target | null = null;
   let then: Target | null = null;
   let mixed: Target | null = null;
   let [seen, seen0, known, known0, spare, rays]: (Target | null)[] = []; // what the rays found, now and before; its light
   const size = (): void => {
     const ratio = Math.min(devicePixelRatio, 2);
+    const limit = cap();
+    [scale, fine, most] = [(scale * limit) / most, (fine * limit) / most, limit]; // the window may have changed
     canvas.width = Math.round(innerWidth * ratio);
     canvas.height = Math.round(innerHeight * ratio);
     for (const t of [now, then, mixed, seen, seen0, known, known0, spare, rays]) if (t) drop(gl, t);
@@ -175,6 +182,7 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
 
   let last = performance.now();
   let slow = 0;
+  let skipped = false; // the page was not being shown
   let frame = 0;
   let clock = 0;
   let steady = 0;
@@ -203,7 +211,8 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
     frame++;
     if (frame === 4) ember.classList.add('out');
     // A slower machine gets a softer picture, not a slower one.
-    if (real < 0.25) slow += (real - slow) * 0.02; // about a second of it
+    if (!skipped) slow += (Math.min(real, 0.5) - slow) * (1 - Math.exp(-real / 0.6));
+    skipped = false;
     kept += real;
     if (clock < 2.5) [slow, kept] = [0.016, 0];
     if (kept > 2 && !(import.meta.env.DEV && 'steady' in window)) {
@@ -213,20 +222,22 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
         size();
       };
       if (slow > 0.0245 && scale > 0.22) {
-        // If less to draw was no quicker, it is something else that is busy, and this would be for nothing
-        if (slow > slower * 0.93) {
-          to(1 / 0.72);
+        // If less to draw was no quicker, twice, it is something else that is busy, and this would be for nothing.
+        // Twice, as pictures come at the pace of the screen, and a little quicker may not show
+        if (cuts > 1 && slow > slower * 0.93) {
+          to(fuller / scale);
           kept = -20;
-          slower = Infinity;
+          cuts = 0;
         } else {
-          slower = slow;
+          if (cuts === 0 || slow < slower * 0.93) [slower, fuller, cuts] = [slow, scale, 0];
+          cuts++;
           to(slow > 0.034 ? 0.72 : 0.85);
           fine = scale;
         }
       } else if (slow < 0.0175 && scale < most * 0.99 && kept > (scale * 1.18 > fine * 1.05 ? 25 : 6)) {
-        slower = Infinity;
+        cuts = 0;
         to(1.18);
-      } else if (slow < 0.02) slower = Infinity;
+      } else if (slow < 0.02) cuts = 0;
     }
 
     // Looking
@@ -306,6 +317,7 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
       mind.winters++;
       mind.seen *= 0.6;
       world.freeze();
+      Object.assign(eye, { x: 0, z: -2.4, vx: 0, vz: 0 });
       keep(mind);
       frame = 0;
     }
@@ -543,12 +555,26 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
   requestAnimationFrame(draw);
 };
 
+// One picture of it, where it cannot be had: see style.css
+const still = (): void => {
+  app.replaceChildren();
+  app.classList.add('still');
+};
+// How often it has been lost to begin again, which should not go on for ever
+const lost = (): number => {
+  try {
+    const n = Number(sessionStorage.getItem('seasonal-thing-lost') ?? 0) + 1;
+    sessionStorage.setItem('seasonal-thing-lost', String(n));
+    return n;
+  } catch {
+    return 9;
+  }
+};
+canvas.addEventListener('webglcontextlost', () => (lost() > 2 ? still() : location.reload()));
 const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
 if (gl && (gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float')))
   start(gl).catch((error: unknown) => {
     console.error(error);
-    app.replaceChildren();
-    app.classList.add('still');
+    if (!gl.isContextLost()) still();
   });
-else app.classList.add('still'); // no WebGL2: one picture of it, see style.css
-canvas.addEventListener('webglcontextlost', () => location.reload());
+else still();

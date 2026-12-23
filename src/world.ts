@@ -131,6 +131,7 @@ export class World {
     }
     if (copy.furn.kind > 0 && copy.furn.kind < 4 && copy.shape === 0 && r() < 0.6) copy.furn.kind += 3;
     if (r() < 0.4) copy.window.side = 0;
+    if (copy.kind === 'dacha') return copy;
     if (r() < 0.3 + dread * 0.4 && copy.what < 5) Object.assign(copy, { figure: clamp(copy.figure + 0.7), form: copy.form * 0.3 });
     else if (r() < 0.5) Object.assign(copy, { what: 5, figure: 0, form: 0, branch: 0, puddle: 0.9 });
     copy.grown = clamp(copy.grown + unrest * 0.5 + 0.15);
@@ -164,8 +165,14 @@ export class World {
       if (Math.random() < 0.45) {
         // The very room, if it can be had
         next = room;
+        if (!room.away) Object.assign(room, { away: true, times: room.times + 1 });
         this.past = this.past.filter((p) => p !== room);
-        for (const e of next.doors) if (!e.flat) e.to = null;
+        for (const e of next.doors) {
+          // Neither leads to the other any more
+          const other = e.to?.doors[e.back];
+          if (other?.to === next) other.to = null;
+          e.to = null;
+        }
       } else next = this.again(room);
     } else {
       const kind = this.kindFor(from);
@@ -405,10 +412,20 @@ export class World {
     return null;
   }
 
+  private preceded = false; // once
   private enter(room: Room): void {
     const old = this.here;
     this.past = [old, ...this.past.filter((p) => p !== old && p !== room)].slice(0, 9);
     this.here = room;
+    if (room.kind === 'snow' && !room.visited && !room.snow && !this.preceded && this.thaw > 0.12 && this.crossed > 3 && this.levelIn(room) < room.base) {
+      const from = room.doors.find((d) => d.to && d.to !== old && !d.flat && d.side < 4) ?? room.doors.find((d) => d.to === old);
+      if (from) {
+        const p = placeOf(room, from);
+        room.snow = new Snow(room.w, room.d);
+        room.snow.before([p.x - p.nx * 0.5, p.z - p.nz * 0.5], [-room.x * 0.25, -room.z * 0.25]);
+        this.preceded = true;
+      }
+    }
     room.visited = true;
     this.crossed++;
     this.since = 0;
@@ -453,6 +470,7 @@ export class World {
     const { longing, dread, unrest, stillness, seen } = this.mind;
     this.clock += dt;
     this.since += dt;
+    this.here.snow?.stood(eye.x, eye.z, this.clock);
     this.haunt(eye, gaze, this.levelIn(this.here) - this.here.base);
     if (this.here.snow && this.here.dice < 0.45 + dread * 0.4 + seen * 0.4)
       this.here.snow.answer(this.clock, (x, z) => shut || ((x - eye.x) * gaze[0] + (z - eye.z) * gaze[2]) / Math.max(0.1, Math.hypot(x - eye.x, z - eye.z)) < 0.2);
@@ -463,11 +481,19 @@ export class World {
       const inView = !shut && to.open && to.angle < 0.95;
       const on = looked === room && !shut;
       room.gone = s.depth === 9 || shut ? room.gone + dt : 0;
+      if (room.gone === 0) room.away = false;
+      else if (room.gone > 5 && room.visited && !room.away) Object.assign(room, { away: true, times: room.times + 1 });
       const wet = this.levelIn(room) - room.base;
       if (room.ice) this.melt(room, dt, hit, wet, shut, s.depth > 1 ? 0.9 : 0.25);
       if (room.what < 5 && room.kind !== 'dacha') {
         if (on) this.regard(room, dt);
-        if (wet > 1.7 && room.kind !== 'pool') {
+        if (room.what === 1 && wet > 1.2) {
+          // The one thing that stays as it was
+          room.form = Math.max(room.form, clamp(room.form + dt * 0.1, 0, 0.95));
+          room.figure = clamp(room.figure - dt * 0.1);
+          room.branch = clamp(room.branch - dt * 0.1);
+          room.lights = clamp(room.lights + dt * 0.1);
+        } else if (wet > 1.7 && room.kind !== 'pool') {
           room.figure = clamp(room.figure + dt * 0.05);
           room.form = clamp(room.form - dt * 0.03);
         }
@@ -644,7 +670,7 @@ export class World {
       set(2, room.window.side, room.window.z, room.window.y, room.window.r);
       set(3, room.x, room.z, room.facing, room.what);
       set(4, room.form, room.figure, room.branch, room.lights);
-      set(5, room.furn.kind, room.furn.x, room.furn.z, room.furn.turn);
+      set(5, room.furn.kind === 8 ? 8 : room.furn.kind + (room.furn.kind > 0 ? 0.1 * Math.min(room.times, 4) : 0), room.furn.x, room.furn.z, room.furn.turn);
       set(6, room.lamp.w * dim, room.lamp.x, room.lamp.y, room.lamp.z);
       set(7, room.ice?.x ?? 0, room.ice?.z ?? 0, room.ice && room.ice.left > 0 ? room.ice.s : 0, k);
       set(8, room.many, room.seed, room.base + room.level, room.param);

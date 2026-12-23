@@ -134,7 +134,9 @@ void main() {
   vec3 then = clamp(max(old.rgb / old.a, 0.0), lo * 0.8, hi * 1.2);
   // Averaged as the eye sees it, so that edges against the bright windows come out smooth
   vec3 c = mix(now / (1.0 + now), then / (1.0 + then), keep);
-  frag = vec4(c / max(1.0 - c, 0.02), 1.0);
+  c = c / max(1.0 - c, 0.02);
+  if (any(isnan(c)) || any(isinf(c))) c = vec3(0); // or it would never go away
+  frag = vec4(c, 1.0);
 }`;
 
 export const print = `#version 300 es
@@ -194,5 +196,6 @@ void main() {
   }
   float goal = clamp(pow(0.085 / exp(sum / 64.0), 0.62) * 2.2, 0.9, 7.5);
   float was = texelFetch(uThen, ivec2(0), 0).r;
-  frag = vec4(was < 0.01 ? goal : exp(mix(log(was), log(goal), uRate * (goal < was ? 2.5 : 1.0))), 0, 0, 1);
+  if (isnan(goal)) goal = 1.0;
+  frag = vec4(!(was >= 0.01) || isinf(was) ? goal : exp(mix(log(was), log(goal), uRate * (goal < was ? 2.5 : 1.0))), 0, 0, 1);
 }`;

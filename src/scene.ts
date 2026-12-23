@@ -42,6 +42,9 @@ uniform sampler2D uTrod; // footprints, one room under another
 uniform vec4 uGhost;     // who is only in the water: where, and which way they look
 uniform int uBounces;
 
+// Whoever looks into the small house is standing in the room that is in it, and there nothing has happened yet
+bool peep = false, wraith = false;
+
 // The room being asked about
 int C = -1;
 float W, D, H, BASE, SHAPE, SKIN, COLD, GROWN, SEED, LEVEL, PARAM;
@@ -55,7 +58,7 @@ void enter(int c) {
   vec4 a = row(0); W = a.x; D = a.y; H = a.z; BASE = a.w;
   a = row(1); SHAPE = a.x; SKIN = a.y; COLD = a.z; GROWN = a.w;
   WIN = row(2); THING = row(3); FORM = row(4); FURN = row(5); LAMP = row(6); ICE = row(7);
-  a = row(8); MANY = a.x; SEED = a.y; LEVEL = max(uWater, a.z); PARAM = a.w;
+  a = row(8); MANY = a.x; SEED = a.y; LEVEL = peep ? -99.0 : max(uWater, a.z); PARAM = a.w;
   PUDDLE = row(9); TRAIL = row(10); MORE = row(11);
   for (int k = 0; k < 4; k++) { DA[k] = row(12 + 2 * k); DB[k] = row(13 + 2 * k); }
 }
@@ -154,6 +157,13 @@ float ajar(vec3 p, float g) {
   return min(frame, slab) * g * 0.9;
 }
 
+float loose() { return peep || FORM.x > 2.0 ? 0.0 : uLoose; }
+vec3 drift(vec3 p, float when) {
+  p.xy *= rot(loose() * 0.2 * sin(when * 0.8 + 1.0));
+  p.yz *= rot(loose() * 0.24 * cos(when * 0.7));
+  return p;
+}
+
 float hair; // set by figure(): below zero where it is hair
 float figure(vec3 p, float g, float wrong) {
   float up = clamp(p.y / 1.4, 0.0, 1.0);
@@ -162,7 +172,11 @@ float figure(vec3 p, float g, float wrong) {
   p.y += p.x * 0.09 * up;                           // one shoulder lower
   vec4 cloth = tex(vec3(p.x * 1.5, p.y * 0.22, p.z * 1.5) + 0.2), strand = tex(vec3(p.x * 5.0, p.y * 0.35, p.z * 5.0));
   float fold = (cloth.x - 0.5) * mix(0.16, 0.05, up) + (strand.y - 0.5) * 0.02;
-  float d = length(vec3(p.x, p.y - clamp(p.y, 0.0, 1.26), p.z * 1.4)) - mix(0.25, 0.145, smoothstep(0.0, 0.8, up)) - fold;
+  float d = length(vec3(p.x, p.y - clamp(p.y, 0.4, 1.26), p.z * 1.35)) - mix(0.2, 0.142, smoothstep(0.3, 0.8, up)) - fold;
+  d = max(d, (0.46 + fold * 0.5 - p.y) * 0.9); // the hem of a coat
+  float legs = min(rod(p, vec3(0.075, 0.6, 0), vec3(0.08, 0.08, -0.01), 0.048), rod(p, vec3(-0.07, 0.6, 0), vec3(-0.095, 0.08, 0.075), 0.048));
+  legs = min(legs, min(rod(p, vec3(0.08, 0.04, -0.03), vec3(0.1, 0.035, 0.14), 0.042), rod(p, vec3(-0.095, 0.04, 0.05), vec3(-0.13, 0.035, 0.21), 0.042)));
+  d = min(d, legs);
   vec3 q = vec3(abs(p.x), p.y, p.z);
   float low = p.x > 0.0 ? 0.0 : 0.05 + wrong * 0.3;  // the arms are not the same
   d = smin(d, rod(q, vec3(0, 1.36, 0), vec3(0.165, 1.31, 0.01), 0.066), 0.12);
@@ -209,7 +223,7 @@ float one(vec3 p) {
   vec4 b = FORM;
   p -= vec3(THING.x, MORE.z, THING.y);
   float when = uTime * 0.21 + SEED * 7.0;
-  p.y -= uLoose * (0.5 + 0.22 * sin(when));
+  p.y -= loose() * (0.5 + 0.22 * sin(when));
   float place = MANY > 0.5 ? clamp(round(p.z / 0.95), -MANY, MANY) : 0.0;
   p.z -= place * 0.95;
   when += place * 0.7;
@@ -229,12 +243,11 @@ float one(vec3 p) {
   if (b.y > 0.02) { big = max(big, 0.6); up = max(up, 2.05); }
   if (b.z > 0.04) { big = max(big, 1.5); up = max(up, 3.6); }
   if (big == 0.0) return 9.0;
-  big += 0.6 * uLoose;
-  vec2 off = vec2(length(p.xz) - big, p.y - up - 0.5 * uLoose);
+  big += 0.6 * loose();
+  vec2 off = vec2(length(p.xz) - big, p.y - up - 0.5 * loose());
   float wide = max(off.x, off.y) > 0.0 ? length(max(off, 0.0)) : -1.0;
   if (wide > 0.25) return wide * s;
-  p.xy *= rot(uLoose * 0.2 * sin(when * 0.8 + 1.0));
-  p.yz *= rot(uLoose * 0.24 * cos(when * 0.7));
+  p = drift(p, when);
   p.xz *= rot(THING.z);
   float d = 9.0;
   if (b.x > 0.04) {
@@ -252,8 +265,6 @@ float one(vec3 p) {
   return d * s;
 }
 
-// Whoever looks into the small house is standing in the room that is in it
-bool peep = false, wraith = false;
 float me;
 float floorAt(vec3 p);
 float thing(vec3 p) {
@@ -306,20 +317,23 @@ float chair(vec3 p) {
 }
 
 float linen; // set by furniture(): below zero where it is cloth or china
+float hollow; // and on a bed, how far it is to where somebody has lain
 float furniture(vec3 p) {
-  linen = 1.0;
+  linen = hollow = 1.0;
   float kind = FURN.x;
   if (kind < 0.5) return 9.0;
+  float l = peep ? 0.0 : uLoose, times = fract(kind + 0.02) * 10.0; // how often one has come back to it
+  kind = floor(kind + 0.02);
   p -= vec3(FURN.y, 0.0, FURN.z);
   if (kind > 3.5 && kind < 6.5) { p.y = H - p.y; kind -= 3.0; } // on the ceiling, as if it had always been there
   vec2 size = kind < 1.5 ? vec2(0.42, 1.1) : kind < 2.5 ? vec2(1.2, 1.1) : kind < 3.5 ? vec2(0.68, 1.0) : kind < 7.5 ? vec2(2.6, 1.1) : kind < 8.5 ? vec2(0.85, 2.2) : kind < 9.5 ? vec2(0.6, 1.2) : vec2(2.1, 1.1);
-  vec2 off = vec2(length(p.xz) - size.x - uLoose * 0.8, p.y - size.y - uLoose);
+  vec2 off = vec2(length(p.xz) - size.x - l * 0.8, p.y - size.y - l);
   float b = length(max(off, 0.0));
   if (b > 0.2) return b;
   float when = uTime * 0.17 + SEED * 9.0;
-  p.y -= uLoose * (0.9 + 0.3 * sin(when));
-  p.xy *= rot(uLoose * (0.5 + 0.3 * sin(when * 0.7)));
-  p.yz *= rot(uLoose * 0.5 * cos(when * 0.6));
+  p.y -= l * (0.9 + 0.3 * sin(when));
+  p.xy *= rot(l * (0.5 + 0.3 * sin(when * 0.7)));
+  p.yz *= rot(l * 0.5 * cos(when * 0.6));
   p.xz *= rot(FURN.w);
   if (kind < 1.5 || kind > 9.5) { // chairs, all one way, but one
     vec2 id = clamp(round(p.xz / vec2(0.82, 0.95)), vec2(-1.0), vec2(1.0));
@@ -337,6 +351,16 @@ float furniture(vec3 p) {
     float d = box(p - vec3(0, 0.42, 0), vec3(0.4, 0.06, 0.92)) - 0.05;
     d = smin(d, length((p - vec3(0, 0.54, -0.68)) * vec3(0.8, 1.9, 1.2)) * 0.5 - 0.1, 0.09);
     d = (d - 0.05 * (crease.x - 0.4) * smoothstep(0.35, 0.5, p.y)) * 0.85;
+    if (times > 0.8) { // somebody has lain here, and then somebody smaller
+      float a = times < 1.8 ? 1.0 : times < 2.8 ? 0.74 : 0.5;
+      vec3 e = p - vec3(0.06, 0.58, -0.62);
+      float body = rod(e, vec3(0.0, 0, 0.3 * a), vec3(0.02, 0, 0.78 * a), 0.15 * a);
+      body = min(body, rod(e, vec3(0.03, 0, 0.8 * a), vec3(-0.1, 0, 1.12 * a), 0.095 * a)); // knees drawn up
+      body = min(body, rod(e, vec3(-0.1, 0, 1.12 * a), vec3(0.06, 0, 1.45 * a), 0.07 * a));
+      body = min(body, length(e - vec3(0, 0.03, 0.02)) - 0.12 * a);
+      hollow = body;
+      d = -smin(-d, max(body + 0.02, 0.45 - p.y), 0.05); // not through it
+    }
     linen = d;
     vec3 e = vec3(p.x, p.y, abs(p.z) - 0.98);
     d = min(d, rod(vec3(abs(e.x), e.yz), vec3(0.42, 0, 0), vec3(0.42, 1.0, 0), 0.022));
@@ -364,6 +388,9 @@ float furniture(vec3 p) {
     vec3 s = vec3(q.x - 0.74, q.y, q.z);
     // One of them has been pushed back
     if (p.x > 0.0 && row_ == 1.0) s.z = abs(s.z) - 0.72;
+    // Each time, one more has been left
+    float place = (row_ + 2.0) * 2.0 + float(p.x > 0.0);
+    if (place < times * 2.0 - 1.5 || l > 0.05) { s.x -= 0.24; s.xz *= rot(0.35 * (hash(place + SEED) - 0.4)); }
     float ends = 9.0;
     for (int i = ZERO; i < (p.x > 0.0 ? 2 : 1); i++) {
       vec3 o = s;
@@ -1040,7 +1067,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
   float lamp = lampOf();
   float lights = tip, own_ = me;
   pane = !peep && THING.w == 1.0 && lights < 0.004 && dT < 0.02 && MANY < 0.5 && FORM.x > 0.2 && FORM.y < 0.3;
-  float dI = iceBlock(q), dF = furniture(q), cloth = linen, dR = shell(q), dX = fittings(q);
+  float dI = iceBlock(q), dF = furniture(q), cloth = linen, bed = hollow, dR = shell(q), dX = fittings(q);
   vec3 s = q + SEED * 3.0;
   vec4 n1 = tex(s * 0.31), n2 = tex(s * 1.1);
   vec3 alb; float gloss = 0.15;
@@ -1072,8 +1099,9 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
     if (SHAPE == 5.0) alb = mix(alb, vec3(0.6, 0.66, 0.7), smoothstep(0.35, 0.7, n.y + 0.4 * (n2.z - 0.5)) * (1.0 - uThaw) * (1.0 - FORM.y));
     gloss = 0.35 + 0.4 * FORM.z * (1.0 - FORM.y) + 0.35 * isHair;
     if (own_ < near) alb = vec3(0.016, 0.014, 0.013) * (0.5 + n2.x);
-  } else if (dF < near) {
+  } else if (dF < near && (SHAPE != 5.0 || dF < dR)) {
     alb = cloth < 0.012 ? vec3(0.4, 0.385, 0.34) : vec3(0.12, 0.09, 0.07);
+    if (SHAPE == 5.0 && cloth < 0.012 && FURN.x < 2.5) alb = mix(alb, vec3(0.6, 0.66, 0.7), smoothstep(0.3, 0.8, n.y) * (1.0 - uThaw) * smoothstep(-0.02, 0.07, bed));
     if (FURN.x == 8.0 && cloth < 0.012) alb = vec3(0.07, 0.065, 0.06);
     alb *= 0.5 + n2.y; gloss = 0.3;
     if (MORE.x > 0.5) { // the glass of the television
@@ -1113,7 +1141,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
     alb *= 1.0 - 0.55 * pool; gloss = mix(gloss, 1.6, pool);
   }
 
-  float fres = pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
+  float fres = pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 5.0);
   float shine = (0.04 + 0.96 * fres) * gloss;
   vec3 from = p + n * 0.03, way, k = vec3(1), lit = vec3(0);
   vec3 about = n; // the side it is lit from
@@ -1219,12 +1247,12 @@ void main() {
   // What the eye meets, and then, if that is water or the window of the small house, what is seen in it
   vec3 p = uCam, rd = look, skin, col, unfolded, pw, dw;
   float t, tw, reach, second = 1.0;
-  bool sky, surface, within = false;
+  bool sky, surface, within = false, warm = false;
   float above = 0.35 + 0.9 * smoothstep(-0.5, 0.7, look.y);
   vec3 murk = uSky * vec3(0.014, 0.027, 0.024) + uNear * 0.2;
   for (int go = ZERO; go < 2; go++) {
     bool first = go == 0;
-    peep = within;
+    if (within) { peep = true; C = -1; enter(0); }
     wraith = !first && !within && dot(uGhost.zw, uGhost.zw) > 0.1;
     float far = march(p, rd, first ? FAR - 1.0 : 14.0, first ? 110 : within ? 70 : 40);
     bool up_ = open_;
@@ -1236,20 +1264,25 @@ void main() {
     if (far < (first ? FAR - 0.6 : 14.0)) for (int i = ZERO; i < times; i++) { enter(cp); l += shade(p, rd, far, first, k, e, n) / float(times); }
     if (!first) {
       vec3 back = fogged(e + k * l, min(far, 20.0));
-      if (within) back = back * vec3(1.9, 1.4, 0.9) + vec3(0.02, 0.01, 0.004);
+      if (within) back = back * vec3(1.9, 1.4, 0.9) * (1.0 + 3.0 * uLoose) + vec3(0.02, 0.01, 0.004) * (1.0 + 4.0 * uLoose);
       col = mix(col, back, second); skin *= 1.0 - second;
       break;
     }
     skin = k; col = e;
     unfolded = vec3(quarter(n.xz, -TURNED), n.y).xzy;
     second = 0.0;
+    warm = pane && cp == 0;
     if (t >= FAR - 0.6) t = 30.0;
-    else if (pane && cp == 0 && t < 4.5 && uLoose < 0.1 && !surface) {
+    else if (pane && cp == 0 && t < 4.5 && !surface) {
       // The room again, the other way round, and whoever is looking, from the far side of it
       within = true;
       second = smoothstep(4.5, 3.0, t);
       float g = 1.25 * FORM.x, s = 0.85 * min(W, D) / (0.46 * g);
-      vec3 c = p - vec3(THING.x, BASE + MORE.z, THING.y), a = c / g;
+      vec3 c = p - vec3(THING.x, BASE + MORE.z, THING.y);
+      float when = uTime * 0.21 + SEED * 7.0;
+      c.y -= loose() * (0.5 + 0.22 * sin(when));
+      c = drift(c, when);
+      vec3 a = c / g;
       a.xz = rot(-THING.z) * a.xz;
       vec3 o = c - vec3(rot(THING.z) * (g * vec2(0.22, 0.34) * sign(a.xz)), 0.42 * g).xzy;
       p = vec3(-clamp(c.x * s, 0.4 - W, W - 0.4), BASE + min(1.7, H - 0.4), -clamp(c.z * s, 0.4 - D, D - 0.4));
@@ -1276,7 +1309,7 @@ void main() {
         col = mix(murk, col, clear); skin *= clear;
         rd = reflect(dw, up); p = pw + vec3(0, 0.012, 0);
         rd.y = abs(rd.y) + 0.004;
-        second = 0.04 + 0.96 * pow(1.0 - max(dot(up, -dw), 0.0), 4.0);
+        second = 0.04 + 0.96 * pow(1.0 - clamp(dot(up, -dw), 0.0, 1.0), 4.0);
         reach = tw;
       } else {
         col = mix(col, uSky * 0.4 + uNear, 0.35 + a.x); skin *= 0.65 - a.x;
@@ -1284,11 +1317,14 @@ void main() {
     }
     if (second <= 0.0) break;
   }
+  if (peep) C = -1;
   peep = wraith = false;
+  enter(0);
   if (under) {
     float d = min(surface ? tw : t, 24.0);
-    skin *= vec3(0.5, 0.95, 0.9) * exp(-d * vec3(0.42, 0.2, 0.21));
-    col = mix(murk * 1.1 * above, col * vec3(0.5, 0.95, 0.9), exp(-d * vec3(0.42, 0.2, 0.21)));
+    vec3 dye = warm ? vec3(1.7, 0.85, 0.42) : vec3(0.5, 0.95, 0.9), thin = exp(-d * (warm ? vec3(0.15) : vec3(0.42, 0.2, 0.21)));
+    skin *= dye * thin;
+    col = mix(murk * 1.1 * above, col * dye, thin);
   } else if (!sky) { float d = min(reach, 24.0); col = fogged(col, d); skin *= exp(-d * d * 0.0042); }
 
   // Air: the light of the windows and the lamps, on dust or on snow

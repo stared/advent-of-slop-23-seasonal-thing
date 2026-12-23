@@ -55,6 +55,8 @@ export type Room = {
   known: number; // seconds its thing has been looked at
   gone: number; // seconds out of sight
   visited: boolean;
+  times: number; // how often one has been away from it and come back
+  away: boolean;
 };
 
 const r = Math.random;
@@ -97,7 +99,7 @@ const blank = (kind: Kind): Room => ({
   what: 5, x: 0, z: 0, lift: 0, facing: r() * 6, form: 0, figure: 0, branch: 0, lights: 0, many: 0,
   furn: { kind: 0, x: 0, z: 0, turn: 0 },
   lamp: { w: 0, x: 0, y: 2.35, z: 0, tv: false, flicker: false },
-  ice: null, level: -99, weather: 0, puddle: 0, trail: null, snow: null, ghost: null, doors: [], dice: r(), known: 0, gone: 0, visited: false,
+  ice: null, level: -99, weather: 0, puddle: 0, trail: null, snow: null, ghost: null, doors: [], dice: r(), known: 0, gone: 0, visited: false, times: 0, away: false,
 });
 
 // Is there anything in the way at this spot
@@ -294,7 +296,7 @@ export const draft = (kind: Kind, mind: Mind, thaw: number, lately: number[]): R
     walls(2 + (r() < 0.4 ? 1 : 0));
     room.weather = 1;
     const at = spot(room, 1.1) ?? { x: 2, z: 0 };
-    Object.assign(room, at, { what: r() < 0.7 ? 0 : 1, form: 0.95, lights: r() < 0.5 ? 0 : 0.8 });
+    Object.assign(room, at, { what: r() < 0.7 - 0.4 * clamp(thaw * 4 - 3) ? 0 : 1, form: 0.95, lights: r() < 0.5 ? 0 : 0.8 });
     if (room.what === 0) Object.assign(room, { many: 2, z: clamp(room.z, -room.d + 2.8, room.d - 2.8) });
     furnish([1, 2, 2, 8]);
     room.lift = floorAt(room, room.x, room.z) - 0.05;

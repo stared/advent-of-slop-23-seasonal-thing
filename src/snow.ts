@@ -37,6 +37,28 @@ export class Snow {
     if (this.steps.length > 400) this.steps.shift();
   }
 
+  // Somebody of one's own size has crossed it already, and stopped
+  before(from: [number, number], to: [number, number]): void {
+    const [dx, dz] = [to[0] - from[0], to[1] - from[1]];
+    const far = Math.hypot(dx, dz);
+    const n = Math.floor(far / 0.72);
+    for (let i = 1; i <= n + 1; i++) {
+      const t = Math.min(1, (i * 0.72) / far);
+      const bend = Math.sin(t * Math.PI) * 0.35;
+      const [x, z] = [from[0] + dx * t - (dz / far) * bend, from[1] + dz * t + (dx / far) * bend];
+      this.walk(x, z, Math.atan2(-dx, dz), i % 2 ? 1 : -1, Infinity);
+    }
+    this.end = to;
+  }
+  end: [number, number] | null = null;
+
+  // Once one has stood where they end, they are one's own
+  stood(x: number, z: number, now: number): void {
+    if (!this.end || Math.hypot(x - this.end[0], z - this.end[1]) > 0.6) return;
+    this.end = null;
+    for (const s of this.steps) if (s.at === Infinity) s.at = now - 5;
+  }
+
   // Beside those that are a while old, and that nobody is looking at, there are others, smaller
   answer(now: number, hidden: (x: number, z: number) => boolean): void {
     for (const s of this.steps) {
