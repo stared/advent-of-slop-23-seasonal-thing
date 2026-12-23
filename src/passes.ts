@@ -147,6 +147,8 @@ uniform vec2 uRes, uGaze;
 uniform float uTime, uSeen, uLid, uColour, uUnder, uStare;
 uniform sampler2D uEye;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+// As the eye sees it: what is much brighter than the rest counts for little more
+vec3 soft(vec2 uv) { vec3 c = textureLod(uPic, uv, 0.0).rgb * 4.0; return c / (1.0 + c); }
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
   vec2 asp = vec2(uRes.x / uRes.y, 1.0);
@@ -159,11 +161,23 @@ void main() {
   float lod = centre * 3.2;
   vec2 ca = (uv - 0.5) * 0.0022;
   vec3 c = vec3(textureLod(uPic, uv + ca, lod).r, textureLod(uPic, uv, lod).g, textureLod(uPic, uv - ca, lod).b);
+  // Along an edge, not across it, so that it is a line and not stairs, also while everything moves
+  vec2 px = 0.75 / vec2(textureSize(uPic, 0));
+  const vec3 L = vec3(0.3, 0.55, 0.15);
+  float nw = dot(soft(uv + vec2(-1, 1) * px), L), ne = dot(soft(uv + px), L), sw = dot(soft(uv - px), L), se = dot(soft(uv + vec2(1, -1) * px), L);
+  vec2 way = vec2(sw + se - nw - ne, ne + se - nw - sw);
+  float edge = smoothstep(0.06, 0.3, length(way)) * (1.0 - min(1.0, lod));
+  if (edge > 0.0) {
+    way = normalize(way).xy * px * 1.333;
+    vec3 s = (soft(uv + way * 0.6) + soft(uv - way * 0.6)) * 0.3 + (soft(uv + way * 1.8) + soft(uv - way * 1.8)) * 0.2;
+    c = mix(c, s / max(1.0 - s, 0.004) / 4.0, edge);
+  }
   vec3 bloom = textureLod(uPic, uv, 3.5).rgb * 0.4 + textureLod(uPic, uv, 5.0).rgb * 0.35 + textureLod(uPic, uv, 6.2).rgb * 0.25;
   c = mix(c, bloom, 0.07) + max(bloom - 0.35, 0.0) * 0.3;
 
   float g = dot(c, vec3(0.3, 0.55, 0.15));
   c = mix(g * mix(vec3(0.92, 1.0, 1.06), vec3(1.1, 0.98, 0.78), 0.45), c, uColour);
+  c += max(c.g - 1.2 * max(c.r, c.b), 0.0) * vec3(0.3, -0.4, 0.36); // water is green, not a sign over a shop
   vec2 v = (gl_FragCoord.xy / uRes - 0.5) * vec2(1.0, 0.9);
   c *= 1.0 - smoothstep(0.1, 0.62, dot(v, v) * 1.6) * 0.66;
   // The eye gets used to the dark, slowly and not wholly

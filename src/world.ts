@@ -771,7 +771,7 @@ export class World {
       set(3, room.x, room.z, room.facing, room.what);
       set(4, room.form, room.figure, room.branch, room.lights);
       set(5, room.furn.kind === 8 ? 8 : room.furn.kind + (room.furn.kind > 0 ? 0.1 * Math.min(room.times, 4) : 0), room.furn.x, room.furn.z, room.furn.turn);
-      set(6, room.lamp.w * dim * this.power, room.lamp.x, room.lamp.y, room.lamp.z);
+      set(6, room.lamp.w * dim * Math.max(this.power, 0.03), /* the wire still glows */ room.lamp.x, room.lamp.y, room.lamp.z);
       set(7, room.ice?.x ?? 0, room.ice?.z ?? 0, room.ice && room.ice.left > 0 ? room.ice.s : 0, k);
       set(8, room.many, room.seed, room.base + room.level, room.param);
       set(9, room.x, room.z, room.puddle, room.weather);
