@@ -197,6 +197,9 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
   let shutFor = 0;
   let drowned = 0;
   let passing = 40;
+  let strode = 0; // seconds of walking without a stop; less than none at the moment of stopping
+  let quiet = 20; // no step too many before this
+  let other = 60; // nor anybody next door
   let old: Vec = [0, 0, 1];
   let floor = 0;
   let speed = 0;
@@ -388,6 +391,17 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
     if (passing < -7) passing = 24 + Math.random() * 50;
     const near = clamp(1 - thing.far / 4) * (0.5 + 0.5 * clamp(1.5 - thing.angle));
     const under = eye.y < world.levelIn(world.here);
+    // What is heard and was not done
+    const going = Math.hypot(eye.vx, eye.vz) > 0.5;
+    strode = going ? strode + dt : strode > 0 ? -strode : 0;
+    if (strode < -2.5 && mind.dread > 0.35 && clock > quiet && !under && Math.random() < mind.dread) {
+      sound?.after();
+      quiet = clock + 25 + Math.random() * 40;
+    }
+    if (clock > other) {
+      other = clock + 30 + Math.random() * 50;
+      if (world.crossed > 1 && !under && drowned === 0) sound?.elsewhere(mind);
+    }
     // What is heard of the rooms: this one, and less of the next
     let [rain, hiss] = [0, 0];
     for (const s of world.sights) {

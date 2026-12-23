@@ -152,6 +152,42 @@ export class Sound {
     }
   }
 
+  // One step more than were taken
+  after(): void {
+    const at = this.ctx.currentTime + 0.42 + Math.random() * 0.25;
+    this.tone(at, 112, 58, 0.06, 0.16, 0.3, Math.random() - 0.5, 0.05);
+    this.brush(at, 480, 1, 0.07, 0.25, 0, 0.03);
+  }
+
+  // Not in this room. What it is goes by who is listening
+  elsewhere(mind: Mind): void {
+    const r = Math.random;
+    const now = this.ctx.currentTime + 0.1;
+    const side = r() < 0.5 ? -0.7 : 0.7;
+    const { longing, unrest, stillness } = mind;
+    let at = r() * (longing ** 2 + unrest ** 2 + stillness ** 2);
+    if ((at -= longing ** 2) < 0) {
+      if (r() < 0.5) {
+        // A cup is put down, and a spoon
+        this.tone(now, 1240, 1190, 0.05, 0.22, 0.08, side, 0.02, 'triangle');
+        this.tone(now, 240, 170, 0.04, 0.09, 0.2, side, 0.02);
+        this.tone(now + 0.5 + r() * 0.5, 2130, 2110, 0.05, 0.4, 0.035, side, 0.02);
+      } else {
+        // A chair is drawn up
+        for (let i = 0; i < 9; i++) this.brush(now + i * 0.045 + r() * 0.015, 260 + i * 9, 5, 0.06, 0.5, side, 0.02);
+        this.tone(now + 0.6, 98, 64, 0.05, 0.14, 0.3, side, 0.03);
+      }
+    } else if ((at -= unrest ** 2) < 0) {
+      // Somebody hurries past
+      const n = 7 + Math.floor(r() * 5);
+      for (let i = 0; i < n; i++) this.tone(now + i * 0.29 + r() * 0.03, 104 + (i % 2) * 9, 60, 0.05, 0.12, 0.32 * Math.sin(((i + 0.7) / n) * Math.PI), side * (1 - (2 * i) / n), 0.03);
+    } else {
+      // Breath
+      this.brush(now, 620, 1.4, 1.5, 0.22, side * 0.5, 0.12);
+      this.brush(now + 1.9, 420, 1.4, 2.1, 0.26, side * 0.5, 0.12);
+    }
+  }
+
   // Ice coming down
   fall(size: number, near: number): void {
     const now = this.ctx.currentTime;
