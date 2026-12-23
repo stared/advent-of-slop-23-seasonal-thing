@@ -1,4 +1,5 @@
 // The rooms together: what is behind which door, what becomes of it, and what of it can be seen.
+import { Snow } from './snow';
 import { type Fall, type Heat } from './ice';
 import { clamp, type Mind } from './mind';
 import { beam, type Door, draft, hang, floorAt, kinds, type Kind, opening, pick, placeOf, type Room, sillOf, THICK, topOf, toSun } from './room';
@@ -40,6 +41,8 @@ export const through = (from: Room, d: Door): Way => {
 const cross2 = (a: [number, number], b: [number, number]): number => a[0] * b[1] - a[1] * b[0];
 
 export class World {
+  private clock = 0;
+  private since = 0; // seconds in this room
   thaw = 0;
   here: Room;
   sights: Sight[] = [];
@@ -112,7 +115,7 @@ export class World {
   // A room one has been in, as it is remembered
   private again(room: Room): Room {
     const { dread, unrest } = this.mind;
-    const copy: Room = { ...room, doors: room.doors.map((d) => ({ ...d, to: null, unseen: 0 })), window: { ...room.window }, furn: { ...room.furn }, lamp: { ...room.lamp }, trail: null, visited: false, known: 0, gone: 0 };
+    const copy: Room = { ...room, doors: room.doors.map((d) => ({ ...d, to: null, unseen: 0 })), window: { ...room.window }, furn: { ...room.furn }, lamp: { ...room.lamp }, trail: null, snow: null, ghost: null, visited: false, known: 0, gone: 0 };
     const r = Math.random;
     if (r() < 0.5) {
       // The other way round
@@ -408,7 +411,37 @@ export class World {
     this.here = room;
     room.visited = true;
     this.crossed++;
+    this.since = 0;
     this.grow();
+  }
+
+  // A foot comes down
+  tread(eye: Point, way: number, foot: number): void {
+    const { here } = this;
+    if (here.shape !== 5 || this.levelIn(here) > here.base + 0.1) return;
+    here.snow ??= new Snow(here.w, here.d);
+    here.snow.walk(eye.x, eye.z, way, foot, this.clock);
+  }
+
+  // Someone whom only the water shows
+  private haunt(eye: Point, gaze: [number, number, number], wet: number): void {
+    const { here } = this;
+    if (here.ghost) {
+      const [x, z] = here.ghost;
+      if (Math.hypot(x - eye.x, z - eye.z) < 1.3) here.ghost = null;
+      return;
+    }
+    if (this.since < 5 || wet < -0.2 || wet > 1 || here.shape === 3 || here.shape === 6 || here.dice > 0.35 + 0.4 * this.mind.seen + 0.3 * this.mind.dread) return;
+    // Across the water, where one is not looking yet
+    for (let i = 0; i < 6; i++) {
+      const [x, z] = [(Math.random() * 2 - 1) * (here.w - 0.6), (Math.random() * 2 - 1) * (here.d - 0.6)];
+      const [ex, ez] = [x - eye.x, z - eye.z];
+      const far = Math.hypot(ex, ez);
+      if (far < 2.4 || (ex * gaze[0] + ez * gaze[2]) / far > 0.4) continue;
+      if (here.what < 5 && Math.hypot(x - here.x, z - here.z) < 1) continue;
+      here.ghost = [x, z, Math.atan2(-ex, ez)];
+      return;
+    }
   }
 
   ground(eye: Point): number {
@@ -418,6 +451,11 @@ export class World {
   // ---- What happens in a moment, under the gaze and out of it
   live(dt: number, eye: Point, gaze: [number, number, number], looked: Room | null, hit: Hit, shut: boolean): void {
     const { longing, dread, unrest, stillness, seen } = this.mind;
+    this.clock += dt;
+    this.since += dt;
+    this.haunt(eye, gaze, this.levelIn(this.here) - this.here.base);
+    if (this.here.snow && this.here.dice < 0.45 + dread * 0.4 + seen * 0.4)
+      this.here.snow.answer(this.clock, (x, z) => shut || ((x - eye.x) * gaze[0] + (z - eye.z) * gaze[2]) / Math.max(0.1, Math.hypot(x - eye.x, z - eye.z)) < 0.2);
     this.tide += (this.here.base - this.tide) * (1 - Math.exp(-dt / 35)) * (this.thaw < 0.8 ? 1 : 3);
     for (const s of this.sights) {
       const { room } = s;

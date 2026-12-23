@@ -4,6 +4,7 @@ import { GX, GY, GZ, type Ice } from './ice';
 import { adapt, gather, join, print, settle, share, vertex } from './passes';
 import { COLUMNS, paths, scene, SLOTS } from './scene';
 import { hint } from './hint';
+import { type Snow, TROD } from './snow';
 import { type Ground, Sound } from './sound';
 import { back, go, type Room, type Way, World } from './world';
 
@@ -61,6 +62,14 @@ const start = (gl: WebGL2RenderingContext): void => {
   gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   const drawn: { ice: Ice | null; version: number }[] = Array.from({ length: SLOTS }, () => ({ ice: null, version: -1 }));
+  const trodden = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, trodden);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, TROD, TROD * SLOTS);
+  for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  const untouched = new Uint8Array(TROD * TROD);
+  const walked: { snow: Snow | null; version: number }[] = Array.from({ length: SLOTS }, () => ({ snow: null, version: 0 }));
   mind.visits++;
   keep(mind);
   if (import.meta.env.DEV) Object.assign(window, { place: { mind, world, eye: () => eye, scale: () => scale, ms: () => slow * 1000 } });
@@ -137,7 +146,10 @@ const start = (gl: WebGL2RenderingContext): void => {
     for (const { room } of world.sights) world.slip(room);
   });
 
-  let scale = Math.min(1, 1120 / (innerWidth * Math.min(devicePixelRatio, 2)));
+  const most = Math.min(1, 1120 / (innerWidth * Math.min(devicePixelRatio, 2)));
+  let scale = most;
+  let fine = most;
+  let easy = 0; // seconds that have gone well
   let now: Target | null = null;
   let then: Target | null = null;
   let mixed: Target | null = null;
@@ -195,6 +207,15 @@ const start = (gl: WebGL2RenderingContext): void => {
     if (slow > 0.0245 && scale > 0.22 && !(import.meta.env.DEV && 'steady' in window)) {
       scale *= 0.85;
       slow = 0.016;
+      fine = scale; // not above this again, or not for long
+      easy = 0;
+      size();
+    }
+    // It may have been something else that was slow
+    easy = slow < 0.0175 && scale < most * 0.99 ? easy + real : 0;
+    if (easy > (scale * 1.18 > fine * 1.05 ? 25 : 6)) {
+      easy = 0;
+      scale = Math.min(most, scale * 1.18);
       size();
     }
 
@@ -283,7 +304,7 @@ const start = (gl: WebGL2RenderingContext): void => {
     if (frame % 600 === 0) keep(mind);
 
     // Whatever the eye rests on begins to grow.
-    if (looked === null && steady > 0.7 && !shut && hit.what === 'wall' && hit.far < 7) world.touch(hit.room, hit, dt);
+    if (looked === null && steady > 0.7 && !shut && hit.what === 'wall' && hit.far < 7 && !(hit.room.shape === 5 && hit.y < 0.6)) world.touch(hit.room, hit, dt);
 
     // Walking
     const on = (...codes: string[]): number => (codes.some((code) => held.has(code)) ? 1 : 0);
@@ -324,6 +345,7 @@ const start = (gl: WebGL2RenderingContext): void => {
       const { here } = world;
       const deep = world.levelIn(here) - floor;
       const on: Ground = deep > 0.02 ? 'water' : here.shape === 5 ? 'snow' : here.skin === 1 || here.skin === 5 || here.kind === 'ice' ? 'stone' : 'wood';
+      world.tread(eye, eye.yaw, steps % 2 ? 1 : -1);
       sound?.step(on, clamp(deep), steps % 2 ? 1 : -1);
     }
     guide.toggle(eye.walked < 0.8 && clock > 2.5);
@@ -361,6 +383,14 @@ const start = (gl: WebGL2RenderingContext): void => {
       gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, i * GZ, GX, GY, GZ, gl.RED, gl.FLOAT, ice.far);
       Object.assign(has, { ice, version: ice.version });
     });
+    gl.bindTexture(gl.TEXTURE_2D, trodden);
+    world.sights.forEach(({ room: { snow } }, i) => {
+      const has = walked[i];
+      if (!has || (has.snow === snow && has.version === (snow?.version ?? 0))) return;
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, i * TROD, TROD, TROD, gl.RED, gl.UNSIGNED_BYTE, snow?.map ?? untouched);
+      Object.assign(has, { snow, version: snow?.version ?? 0 });
+    });
     gl.viewport(0, 0, now.width, now.height);
     const [width, height] = [now.width, now.height];
     const part = [[0, 0], [1, 1], [2, 0], [0, 1], [1, 0], [2, 1]][frame % 6] as [number, number];
@@ -374,6 +404,11 @@ const start = (gl: WebGL2RenderingContext): void => {
       gl.bindTexture(gl.TEXTURE_3D, frozen);
       gl.activeTexture(gl.TEXTURE5);
       gl.bindTexture(gl.TEXTURE_2D, facts);
+      gl.activeTexture(gl.TEXTURE6);
+      gl.bindTexture(gl.TEXTURE_2D, trodden);
+      gl.uniform1i(by.at('uTrod'), 6);
+      const [gx, gz, facing] = world.here.ghost ?? [0, 0, null];
+      gl.uniform4f(by.at('uGhost'), gx, gz, facing === null ? 0 : -Math.sin(facing), facing === null ? 0 : Math.cos(facing));
       gl.uniform1i(by.at('uNoise'), 0);
       gl.uniform2f(by.at('uRes'), width, height);
       const one = (name: string, v: number): void => gl.uniform1f(by.at(name), v);

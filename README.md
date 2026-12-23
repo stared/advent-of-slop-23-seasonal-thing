@@ -15,7 +15,9 @@ memory, which follows the visitor, and a filter that keeps to edges. The haze in
 
 Each room is its own space. A ray that goes through a door goes on in the next room, and so does the visitor, so the plan
 does not have to add up, and what is behind a door is only settled while nobody looks. Ice is an amount in each small
-cell of a block: sun, lamps, water and the gaze take it away where they reach it, and what nothing holds up falls.
+cell of a block: sun, lamps, water and the gaze take it away where they reach it, and what nothing holds up falls. How
+one looks and walks (staying, turning away, rushing) decides which rooms come next and what becomes of what is in them.
+Nothing says so.
 
 ## Sources
 
@@ -28,10 +30,10 @@ in a Bathtub. Their trailers were watched for pacing, light and colour; nothing 
 
 ## How it was made
 
-Claude Opus 5.6 in Claude Code, in about an hour, from a short brief. Other agents, with no part in the making,
-reviewed screenshots between rounds. Tokens used, reviewers
-included: about 139 thousand written, 594 thousand read, and 7.1 million read again from cache. That is without the
-later rework of the controls, the rooms and the light, after the first person to walk in got stuck.
+Claude Opus 5.6 in Claude Code, from a short brief: a first version in about an hour, then a longer rework of the
+controls, the light, the ice and the plan of rooms, after the first person to walk in got stuck. Other agents, with no
+part in the making, reviewed screenshots between rounds. Tokens used for the first version, reviewers included: about
+139 thousand written, 594 thousand read, and 7.1 million read again from cache. The rework is not counted yet.
 
 ## Running it
 

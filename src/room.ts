@@ -1,4 +1,5 @@
 // Rooms, one at a time: what kinds there are, where their doors are, what stands in them.
+import type { Snow } from './snow';
 import { Ice } from './ice';
 import { clamp, type Mind } from './mind';
 
@@ -47,6 +48,8 @@ export type Room = {
   weather: number;
   puddle: number;
   trail: [number, number, number, number] | null;
+  snow: Snow | null; // the footprints
+  ghost: [number, number, number] | null; // x, z, facing: only water shows it
   doors: Door[];
   dice: number;
   known: number; // seconds its thing has been looked at
@@ -94,7 +97,7 @@ const blank = (kind: Kind): Room => ({
   what: 5, x: 0, z: 0, lift: 0, facing: r() * 6, form: 0, figure: 0, branch: 0, lights: 0, many: 0,
   furn: { kind: 0, x: 0, z: 0, turn: 0 },
   lamp: { w: 0, x: 0, y: 2.35, z: 0, tv: false, flicker: false },
-  ice: null, level: -99, weather: 0, puddle: 0, trail: null, doors: [], dice: r(), known: 0, gone: 0, visited: false,
+  ice: null, level: -99, weather: 0, puddle: 0, trail: null, snow: null, ghost: null, doors: [], dice: r(), known: 0, gone: 0, visited: false,
 });
 
 // Is there anything in the way at this spot

@@ -1,6 +1,7 @@
 // The rooms, and the light in them. A room knows only itself; a ray that goes through a door goes on in the next room,
 // in the space of that room, so that nothing has to add up.
 import { GX, GY, GZ } from './ice';
+import { TROD } from './snow';
 
 export const SLOTS = 10; // rooms the picture can hold at once
 export const COLUMNS = 20; // what is said of each, four numbers at a time
@@ -37,6 +38,8 @@ uniform vec4 uSpot[${SPOTS}]; // where the gaze stayed; w > 0 moss, w < 0 sinew
 uniform float uSpotIn[${SPOTS}];
 uniform highp sampler2D uData;
 uniform sampler3D uNoise, uIce;
+uniform sampler2D uTrod; // footprints, one room under another
+uniform vec4 uGhost;     // who is only in the water: where, and which way they look
 uniform int uBounces;
 
 // The room being asked about
@@ -244,24 +247,26 @@ float one(vec3 p) {
   float tall = kind > 3.5 && kind < 4.5 ? 0.64 : 1.0;
   if (kind > 0.5 && kind < 3.5) tall = max(0.3, smoothstep(-0.1, 0.65, b.y)); // it gets up
   if (b.y > 0.02) d = smin(d, figure(p / tall, b.y, b.z) * tall, 0.1);
-  if (b.z > 0.04) d = smin(d, branching(p, b.z), 0.07);
+  if (b.z > 0.04) d = smin(d, branching(p / tall, b.z) * tall, 0.07);
   tip = only * s;
   return d * s;
 }
 
 // Whoever looks into the small house is standing in the room that is in it
-bool peep = false;
+bool peep = false, wraith = false;
 float me;
 float floorAt(vec3 p);
 float thing(vec3 p) {
   float d = one(p);
   me = 9.0;
 #ifndef LIGHT
-  if (peep && C == 0) {
-    d = tip = 9.0; // in there, there is no house
-    vec3 e = p - vec3(uCam.x, floorAt(uCam), uCam.z);
+  if ((peep || wraith) && C == 0) {
+    vec4 who = peep ? vec4(uCam.xz, uLook[2].xz) : uGhost;
+    if (peep) d = tip = 9.0; // in there, there is no house
+    vec3 e = p - vec3(who.x, 0, who.y);
+    e.y -= floorAt(vec3(who.x, 0, who.y));
     if (max(abs(e.x), abs(e.z)) > 1.0) return min(d, length(e.xz) - 0.6);
-    vec2 f = normalize(uLook[2].xz + 1e-4);
+    vec2 f = normalize(who.zw + 1e-4);
     me = figure(vec3(e.x * f.y - e.z * f.x, e.y, dot(e.xz, f)), 1.0, 0.0);
     d = min(d, me);
   }
@@ -427,7 +432,9 @@ float floorAt(vec3 p) {
   if (SHAPE == 5.0) {
     vec2 e = vec2(W, D) - abs(p.xz);
     float a = SEED * 40.0, open = smoothstep(0.2, 1.6, min(e.x, e.y));
-    return open * PARAM * (1.0 + 0.5 * sin(p.x * 1.3 + a) + 0.5 * sin(p.z * 1.1 + p.x * 0.7 + a * 2.0));
+    vec2 k = clamp(p.xz / vec2(W, D) * 0.5 + 0.5, 0.01, 0.99);
+    float trod = p.y < 1.0 ? textureLod(uTrod, vec2(k.x, (k.y + float(C)) / ${SLOTS}.0), 0.0).r : 0.0;
+    return -0.11 * trod + open * PARAM * (1.0 + 0.5 * sin(p.x * 1.3 + a) + 0.5 * sin(p.z * 1.1 + p.x * 0.7 + a * 2.0));
   }
   return 0.0;
 }
@@ -1048,6 +1055,20 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
     alb = mix(vec3(0.035, 0.04, 0.032), mix(vec3(0.12, 0.112, 0.1), vec3(0.016, 0.013, 0.012), isHair), FORM.y);
     alb = mix(alb, vec3(0.12, 0.05, 0.045), FORM.z * 0.7) * (0.5 + n2.x);
     if (THING.w == 1.0 || THING.w == 3.0) alb = mix(alb, vec3(0.2, 0.17, 0.13) * (0.4 + n2.y), (1.0 - FORM.y) * FORM.x); // painted wood
+    if (THING.w == 1.0 && FORM.y < 0.6) { // boards, and years of weather on them
+      float g = 1.25 * FORM.x, wide = 0.13 * max(1.0, 0.42 * g);
+      vec3 a = q - vec3(THING.x, MORE.z, THING.y);
+      a.xz = rot(-THING.z) * a.xz;
+      bool top = a.y > 0.7 * g;
+      float u = (top ? a.x : a.y) / wide, id = floor(u), side = abs(a.x) > 0.455 * g ? a.z : a.x;
+      vec3 v = top ? vec3(a.x * 9.0, a.y * 0.8, a.z * 0.8) : vec3(side * 0.8, a.y * 9.0, id * 0.37);
+      float grain = tex(v).x * 0.6 + tex(v * 2.7).y * 0.4, joint = smoothstep(0.43, 0.49, abs(fract(u) - 0.5));
+      float run = tex(vec3(side * 2.6, a.y * 0.25, 0.4)).z; // where water has run down
+      alb = mix(vec3(0.13, 0.125, 0.115), vec3(0.24, 0.23, 0.205), hash(id * 3.1 + SEED)) * (0.35 + 1.1 * grain) * (0.55 + 0.75 * run);
+      alb = mix(alb, vec3(0.17, 0.085, 0.05) * (0.4 + grain), smoothstep(0.5, 0.75, run) * 0.5 * float(!top));
+      alb *= 1.0 - 0.8 * joint;
+      gloss = 0.2;
+    }
     if (SHAPE == 5.0) alb = mix(alb, vec3(0.6, 0.66, 0.7), smoothstep(0.35, 0.7, n.y + 0.4 * (n2.z - 0.5)) * (1.0 - uThaw) * (1.0 - FORM.y));
     gloss = 0.35 + 0.4 * FORM.z * (1.0 - FORM.y) + 0.35 * isHair;
     if (own_ < near) alb = vec3(0.016, 0.014, 0.013) * (0.5 + n2.x);
@@ -1145,7 +1166,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
   // Under the water line: light moving on things
   if (p.y < LEVEL) {
     float a = tex(vec3(q.xz * 0.6 + uTime * 0.02, uTime * 0.03)).x, b = tex(vec3(q.zx * 0.7 - uTime * 0.016, 0.4 + uTime * 0.021)).y;
-    float ripple = 0.8 + 1.1 * pow(smoothstep(0.09, 0.0, abs(a - b)), 3.0);
+    float ripple = 0.85 + 0.55 * pow(smoothstep(0.2, 0.0, abs(a - b)), 2.0);
     skin *= ripple; own *= ripple;
   }
 #ifdef LIGHT
@@ -1204,6 +1225,7 @@ void main() {
   for (int go = ZERO; go < 2; go++) {
     bool first = go == 0;
     peep = within;
+    wraith = !first && !within && dot(uGhost.zw, uGhost.zw) > 0.1;
     float far = march(p, rd, first ? FAR - 1.0 : 14.0, first ? 110 : within ? 70 : 40);
     bool up_ = open_;
     vec3 n = -rd, k = vec3(0), e = up_ ? skyAbove(rd) : uNear * 0.35;
@@ -1262,7 +1284,7 @@ void main() {
     }
     if (second <= 0.0) break;
   }
-  peep = false;
+  peep = wraith = false;
   if (under) {
     float d = min(surface ? tw : t, 24.0);
     skin *= vec3(0.5, 0.95, 0.9) * exp(-d * vec3(0.42, 0.2, 0.21));
