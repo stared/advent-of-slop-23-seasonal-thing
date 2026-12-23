@@ -89,12 +89,12 @@ float topOf(float hw) { return hw > 0.5 ? 2.2 : hw > 0.38 ? 2.0 : 0.62; } // the
 float fir(vec3 p, float g) {
   float top = 2.25 * g;
   if (g < 0.03) return 9.0;
-  float d = rod(p, vec3(0), vec3(0, top, 0), 0.03 * g * (1.15 - p.y / top));
+  float d = rod(p, vec3(0), vec3(0, top * 0.965, 0), 0.03 * g * (1.12 - p.y / top));
   float gap = 0.2 * g;
-  float row = clamp(round((p.y + 0.06) / gap), 2.0, 10.0);
+  float row = clamp(round((p.y + 0.06) / gap), 2.0, 11.0);
   for (float k = -1.0; k <= 1.0; k++) {
-    float r = clamp(row + k, 2.0, 10.0);
-    float y = r * gap;
+    float r = clamp(row + k, 2.0, 11.0);
+    float y = (r + 0.36 * (hash(r + SEED) - 0.5) - 0.25 * step(10.5, r)) * gap; // no two are evenly grown
     float reach = (1.0 - y / (top * 1.04)) * 0.82 * g;
     float turn = hash(r) * 6.28;
     float a = atan(p.z, p.x) + turn;
@@ -327,10 +327,12 @@ float furniture(vec3 p) {
   p -= vec3(FURN.y, 0.0, FURN.z);
   if (kind > 3.5 && kind < 6.5) { p.y = H - p.y; kind -= 3.0; } // on the ceiling, as if it had always been there
   vec2 size = kind < 1.5 ? vec2(0.42, 1.1) : kind < 2.5 ? vec2(1.2, 1.1) : kind < 3.5 ? vec2(0.68, 1.0) : kind < 7.5 ? vec2(2.6, 1.1) : kind < 8.5 ? vec2(0.85, 2.2) : kind < 9.5 ? vec2(0.6, 1.2) : vec2(2.1, 1.1);
-  vec2 off = vec2(length(p.xz) - size.x - l * 0.8, p.y - size.y - l);
+  vec2 off = vec2(length(p.xz) - size.x - l * 0.8, p.y - size.y - l * 1.7);
   float b = length(max(off, 0.0));
   if (b > 0.2) return b;
   float when = uTime * 0.17 + SEED * 9.0;
+  bool many = kind > 9.5; // each drifts by itself
+  if (many) l = 0.0;
   p.y -= l * (0.9 + 0.3 * sin(when));
   p.xy *= rot(l * (0.5 + 0.3 * sin(when * 0.7)));
   p.yz *= rot(l * 0.5 * cos(when * 0.6));
@@ -341,9 +343,16 @@ float furniture(vec3 p) {
 
     float a = 0.25 * (hash(id.x * 3.0 + id.y * 7.0 + SEED) - 0.5);
     if (id == vec2(1.0, 0.0)) a += 3.0;
+    if (many) {
+      float h = hash(id.x * 5.0 + id.y * 11.0 + SEED), up = peep ? 0.0 : uLoose;
+      when += h * 40.0;
+      q.y -= up * (0.25 + 1.3 * h + 0.12 * sin(when));
+      q.xy *= rot(up * (h - 0.5 + 0.12 * sin(when * 0.7)));
+      q.yz *= rot(up * (0.8 * fract(h * 7.0) - 0.4 + 0.12 * cos(when * 0.6)));
+    }
     q.xz *= rot(a);
     if (kind < 1.5) q = p;
-    return chair(q) * 0.9;
+    return chair(q) * (many ? 0.75 : 0.9);
   }
   if (kind < 2.5) { // iron bed
     vec3 q = vec3(abs(p.x), p.y, p.z);
@@ -886,7 +895,7 @@ vec3 wallPaint(vec3 q, vec3 s, vec4 n1, vec4 n2, float up, out float gloss, out 
   }
   vec3 alb;
   if (up > 0.7) {
-    if (SHAPE == 5.0) { gloss = 0.25; return mix(vec3(0.62, 0.68, 0.74), vec3(0.17, 0.16, 0.12), uThaw * smoothstep(0.4, 0.6, n1.y) * 1.3) * (0.8 + 0.3 * n2.x); }
+    if (SHAPE == 5.0) { gloss = 0.25; return mix(vec3(0.62, 0.68, 0.74), vec3(0.17, 0.16, 0.12), min(1.0, uThaw * smoothstep(0.4, 0.6, n1.y) * 1.3 + 0.85 * smoothstep(0.7, 0.95, uThaw))) * (0.8 + 0.3 * n2.x); }
     if (SKIN == 1.0) {
       vec2 g = abs(fract(q.xz / 0.32) - 0.5);
       line = smoothstep(0.47, 0.485, max(g.x, g.y));
@@ -940,7 +949,16 @@ vec3 wallPaint(vec3 q, vec3 s, vec4 n1, vec4 n2, float up, out float gloss, out 
     line = smoothstep(0.49, 0.497, max(g.x, g.y));
     return vec3(0.21, 0.21, 0.2) * (0.4 + 0.75 * n2.z) * (1.0 - 0.6 * damp) * (1.0 - 0.5 * line);
   }
-  alb = mix(vec3(0.38, 0.37, 0.32), vec3(0.09, 0.095, 0.082), damp);
+  // Plaster: where water has stood, more than once, and where it has given way
+  float age = hash(SEED + 0.4), stood = 0.35 + 0.5 * age, edge = q.y - stood - 0.05 * (n2.y - 0.5) - 0.22 * (n1.z - 0.5), again_ = edge - 0.24 - 0.2 * age;
+  float soaked = 0.5 * smoothstep(0.02, -0.1, edge) + 0.22 * smoothstep(0.015, -0.05, again_);
+  float ring = exp(-abs(edge) * 60.0) + 0.6 * exp(-abs(again_) * 80.0);
+  alb = mix(vec3(0.36, 0.35, 0.305), vec3(0.16, 0.16, 0.14), 0.55 * damp + soaked);
+  alb = mix(alb, vec3(0.11, 0.085, 0.055), 0.5 * ring * (0.4 + n2.w));
+  vec3 bend = s + 0.12 * (n2.xyz - 0.5);
+  float split = abs(tex(bend * 0.42).w - 0.5) + 0.02 * n2.x;
+  line = smoothstep(0.02, 0.012, split) * smoothstep(0.45, 0.62, n1.y);
+  alb *= 1.0 - 0.75 * line;
   if (up > -0.5 && q.y < 1.25 + 0.05 * n2.x) alb = mix(alb, mix(vec3(0.09, 0.16, 0.14), vec3(0.17, 0.12, 0.08), step(0.55, hash(SEED + 0.2))), 0.65 * smoothstep(0.62, 0.45, n1.y));
   return alb * (0.45 + 0.9 * n2.z);
 }
@@ -965,6 +983,13 @@ vec3 fogged(vec3 col, float t) { return mix(uNear * 0.35, col, exp(-t * t * 0.00
 
 vec3 skyAbove(vec3 rd) {
   vec2 o = rd.xz / max(rd.y, 0.15);
+  if (uCam.y < uWater) { // from below: the skin of the water, and light coming through it only from nearly overhead
+    vec2 w = o * 0.16 + uCam.xz * 0.05;
+    w += 0.05 * (tex(vec3(w * 1.7, uTime * 0.012)).zw - 0.5);
+    float e = abs(tex(vec3(w, uTime * 0.014)).x - tex(vec3(w * 1.3 + 0.4, 0.5 - uTime * 0.011)).y);
+    float thin = exp(-e * 26.0), wide = exp(-e * 7.0);
+    return uSky * (0.05 + 0.16 * wide + 0.75 * thin * thin) * mix(0.3, 1.5, smoothstep(0.3, 0.85, rd.y));
+  }
   float a = tex(vec3(o * 0.11 + uTime * 0.004, 0.3 + uTime * 0.002)).x, b = tex(vec3(o * 0.33 - uTime * 0.006, 0.6)).y;
   return uSky * (0.12 + 0.5 * smoothstep(0.3, 0.75, a * 0.7 + b * 0.3));
 }
@@ -1303,7 +1328,9 @@ void main() {
         float when = fract(uTime * 0.9 + hash(dot(id, vec2(1.0, 57.0)) + i)), r = length(fract(g) - 0.5);
         drop_ += normalize(fract(g) - 0.501) * smoothstep(0.06, 0.0, abs(r - when * 0.5)) * (1.0 - when) * 0.35;
       }
-      vec3 up = normalize(vec3((a.x + b.x * 0.5) * calm + drop_.x, 1.0, (a.y + b.y * 0.5) * calm + drop_.y));
+      // Ripples too small to see spread what is reflected, the more the further it is
+      vec2 fine = (vec2(rnd(), rnd()) + vec2(rnd(), rnd()) - 1.0) * (0.012 + 0.03 * uThaw);
+      vec3 up = normalize(vec3((a.x + b.x * 0.5) * calm + drop_.x + fine.x, 1.0, (a.y + b.y * 0.5) * calm + drop_.y + fine.y));
       if (!under) {
         vec3 clear = exp(-(t - tw) * vec3(1.5, 0.85, 0.95));
         col = mix(murk, col, clear); skin *= clear;
