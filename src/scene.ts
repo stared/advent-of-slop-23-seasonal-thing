@@ -174,19 +174,22 @@ float figure(vec3 p, float g, float wrong) {
   float fold = (cloth.x - 0.5) * mix(0.16, 0.05, up) + (strand.y - 0.5) * 0.02;
   float d = length(vec3(p.x, p.y - clamp(p.y, 0.4, 1.26), p.z * 1.35)) - mix(0.2, 0.142, smoothstep(0.3, 0.8, up)) - fold;
   d = max(d, (0.46 + fold * 0.5 - p.y) * 0.9); // the hem of a coat
+  d = smin(d, length((p - vec3(0.0, 1.17, -0.055)) * vec3(0.78, 0.62, 1.0)) - 0.118 - fold * 0.4, 0.09); // the back is round
+  d = smin(d, length(vec3(p.x * 0.84, p.y - clamp(p.y, 0.5, 1.12), (p.z + 0.015) * 1.02)) - mix(0.178, 0.135, smoothstep(0.45, 1.15, p.y)) - fold * 1.3, 0.07); // a heavy coat, straight down
+  d = max(d, (0.46 + fold * 0.5 - p.y) * 0.9);
   float legs = min(rod(p, vec3(0.075, 0.6, 0), vec3(0.08, 0.08, -0.01), 0.048), rod(p, vec3(-0.07, 0.6, 0), vec3(-0.095, 0.08, 0.075), 0.048));
   legs = min(legs, min(rod(p, vec3(0.08, 0.04, -0.03), vec3(0.1, 0.035, 0.14), 0.042), rod(p, vec3(-0.095, 0.04, 0.05), vec3(-0.13, 0.035, 0.21), 0.042)));
   d = min(d, legs);
   vec3 q = vec3(abs(p.x), p.y, p.z);
   float low = p.x > 0.0 ? 0.0 : 0.05 + wrong * 0.3;  // the arms are not the same
   d = smin(d, rod(q, vec3(0, 1.36, 0), vec3(0.165, 1.31, 0.01), 0.066), 0.12);
-  float arm = rod(q, vec3(0.195, 1.28, 0.01), vec3(0.225, 0.99 - low * 0.4, 0.0), 0.05) - fold * 0.35;
-  arm = smin(arm, rod(q, vec3(0.225, 0.99 - low * 0.4, 0.0), vec3(0.2, 0.74 - low, 0.05), 0.041) - fold * 0.35, 0.05);
-  arm = smin(arm, rod(q, vec3(0.2, 0.72 - low, 0.055), vec3(0.19, 0.6 - low * 1.4, 0.07), 0.02), 0.03);
+  float arm = rod(q, vec3(0.195, 1.28, 0.01), vec3(0.225, 0.99 - low * 0.4, 0.035), 0.05) - fold * 0.35;
+  arm = smin(arm, rod(q, vec3(0.225, 0.99 - low * 0.4, 0.035), vec3(0.2, 0.76 - low, 0.15), 0.041) - fold * 0.35, 0.05);
+  arm = smin(arm, rod(q, vec3(0.2, 0.74 - low, 0.16), vec3(0.19, 0.62 - low * 1.4, 0.19), 0.02), 0.03);
   d = smin(d, arm, 0.035);
-  d = smin(d, rod(p, vec3(0, 1.3, 0), vec3(0.012, 1.5, 0.06), 0.07), 0.05);
-  float h = length((p - vec3(0.012, 1.53, 0.07)) * vec3(1.08, 0.86, 0.92)) - 0.098;
-  vec3 b = p - vec3(0.0, 0.0, -0.045);
+  d = smin(d, rod(p, vec3(0, 1.3, 0), vec3(0.012, 1.48, 0.1), 0.066), 0.05);
+  float h = length((p - vec3(0.012, 1.505, 0.125)) * vec3(1.08, 0.86, 0.9)) - 0.098;
+  vec3 b = p - vec3(0.0, 0.0, 0.02 - 0.1 * clamp((1.5 - p.y) * 3.0, 0.0, 1.0));
   float fall = clamp((1.56 - b.y) / 0.52, 0.0, 1.0);  // it hangs down the back
   float hang = length(vec3(b.x * 0.9, b.y - clamp(b.y, 1.04, 1.52), b.z * 1.5)) - mix(0.088, 0.115, fall) * (1.0 - 0.45 * smoothstep(0.7, 1.0, fall));
   h = smin(h, hang, 0.05) - (strand.x - 0.5) * 0.045 - (cloth.y - 0.5) * 0.03;
@@ -217,6 +220,9 @@ float branching(vec3 p, float g) {
   return d * g * 0.8;
 }
 
+// When there is no tree left around them, its light is in whoever it was
+float heart() { return THING.w == 0.0 ? smoothstep(0.1, 0.03, FORM.x) * smoothstep(0.5, 0.9, FORM.y) : 0.0; }
+const vec3 CHEST = vec3(0.03, 1.19, 0.19);
 float one(vec3 p) {
   tip = 9.0;
   if (THING.w > 4.5) return 9.0;
@@ -256,6 +262,7 @@ float one(vec3 p) {
     else if (kind < 2.5) d = dog(p, b.x * 1.05);
     else if (kind < 3.5) d = ajar(p, b.x);
   }
+  if (heart() > 0.01) tip = min(tip, length(p - CHEST) - 0.012);
   float only = tip;
   float tall = kind > 3.5 && kind < 4.5 ? 0.64 : 1.0;
   if (kind > 0.5 && kind < 3.5) tall = max(0.3, smoothstep(-0.1, 0.65, b.y)); // it gets up
@@ -752,7 +759,7 @@ vec3 sunlight(vec3 q, vec3 n) {
   return b > 0.004 ? uSky * SUN * b * visible(q + n * 0.02, l, 9.0, true) : vec3(0);
 }
 
-float lampOf() { return FORM.w * smoothstep(0.1, 0.6, FORM.x); }
+float lampOf() { return FORM.w * max(smoothstep(0.1, 0.6, FORM.x), heart()); }
 vec3 lampColour() {
   if (MORE.x < 0.5) return vec3(1.0, 0.44, 0.14) * (MORE.y > 0.5 ? step(0.12, tex(vec3(uTime * 0.7, SEED, 0.5)).x - 0.2) * 0.85 + 0.15 : 1.0);
   return vec3(0.42, 0.62, 0.85) * (0.35 + 0.9 * tex(vec3(uTime * 0.9, SEED, 0.2)).y + 0.25 * sin(uTime * 41.0)); // a television, showing nothing
@@ -828,7 +835,8 @@ vec3 direct(vec3 q, vec3 n, bool sun) {
     // One of the small ones
     vec3 at;
     float g = FORM.x;
-    if (what < 0.5) {
+    if (what < 0.5 && heart() > 0.01) at = CHEST + vec3(0, 0, 0.03);
+    else if (what < 0.5) {
       float y = 0.35 + 1.6 * rnd(), a = rnd() * 6.2832;
       at = vec3(vec2(cos(a), sin(a)) * 0.82 * (1.0 - y / 2.34) * g, y * g).xzy;
     } else if (what < 1.5) at = vec3(sign(rnd() - 0.5) * 0.22, 0.42, sign(rnd() - 0.5) * 0.4) * g * 1.25;
@@ -838,7 +846,7 @@ vec3 direct(vec3 q, vec3 n, bool sun) {
     vec3 e = at + vec3(THING.x, MORE.z, THING.y) - q;
     float r2 = dot(e, e), d = sqrt(r2);
     e /= d;
-    vec3 v = vec3(1.0, 0.42, 0.12) * lamp * 0.42 * max(dot(n, e), 0.0) / max(r2, 0.06);
+    vec3 v = vec3(1.0, 0.42, 0.12) * lamp * 0.42 * max(dot(n, e), 0.0) / max(r2, mix(0.06, 0.7, heart()));
     float w = lum(v);
     total += w;
     if (w > 0.0 && rnd() * total < w) { pick = v / w; way = e; far = d - 0.07; bySun = false; }
@@ -1186,8 +1194,8 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
     if (dot(r, r) < 0.1) r = rd;
     float glow;
     vec2 deep = inside(q, r, glow);
-    vec4 m = tex((s + r * 0.3) * 0.45), cracks = tex((s + r * 0.12) * 0.9);
-    float crack = smoothstep(0.035, 0.0, abs(cracks.x - 0.5)) * smoothstep(0.4, 0.7, m.y);
+    vec4 m = tex((s + r * 0.3) * 0.45), cracks = tex((s + r * (0.08 + 0.3 * m.w)) * 0.7);
+    float thick = 0.006 + 0.05 * smoothstep(0.45, 0.75, m.z), crack = smoothstep(thick, 0.0, abs(cracks.x - 0.5)) * smoothstep(0.5, 0.75, m.y) * (0.35 + 0.9 * cracks.y);
     float dim = 1.0 - deep.x * exp(-deep.y * 0.75) * 0.93;
     alb *= (0.45 + 0.6 * m.x + 0.5 * crack) * dim;
     own += glow * lampOf() * vec3(1.0, 0.46, 0.13) * 0.9;

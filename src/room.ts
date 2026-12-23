@@ -428,13 +428,15 @@ export const hang = (room: Room): number => {
 };
 
 // Where one begins. The first time it is a tree.
-export const opening = (first: boolean): Room => {
+// When it has frozen again, it is somebody: about where the tree was, and with its light.
+export const opening = (first: boolean, again = false): Room => {
   const room = blank('plain');
   Object.assign(room, { w: 2.5, d: 3.4, h: 3.3, cold: 0.85, x: -1.0, z: 0.75, lights: 0.95, form: 1, seed: 0.37 });
   room.what = first ? 0 : pick([1, 2, 4]);
   if (room.what === 4) Object.assign(room, { form: 0, figure: 0.9 });
+  if (again) Object.assign(room, { what: 0, form: 0, figure: 1, lights: 1 });
   room.window = { side: 1, z: 0, y: 1.85, r: 0.78 };
-  room.furn = { kind: first ? 1 : pick([1, 2, 3]), x: 1.35, z: 1.5, turn: 8 };
+  room.furn = { kind: first || again ? 1 : pick([1, 2, 3]), x: 1.35, z: 1.5, turn: again ? 4.4 : 8 };
   room.doors = [door(2, 0.1), door(1, -2.0), { ...door(3, 0), shut: true }];
   blockOf(room, 1.12);
   room.visited = true;

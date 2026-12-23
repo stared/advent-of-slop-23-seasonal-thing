@@ -681,7 +681,7 @@ export class World {
     this.past = [];
     this.crossed = 0;
     this.kindsLately = ['plain'];
-    this.here = opening(false);
+    this.here = opening(false, true);
     this.tide = 0;
     this.whatsLately = [this.here.what];
     for (const spot of this.spots) Object.assign(spot, { room: null, w: 0 });
