@@ -1178,6 +1178,8 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
       alb = mix(alb, vec3(0.06, 0.088, 0.034) * (0.5 + 1.6 * n2.x), smoothstep(0.16, 0.3, g.x + 0.2 * (fine.y - 0.5)));
       alb = mix(alb, vec3(0.05, 0.033, 0.027) * (0.4 + 1.2 * fine.z), smoothstep(0.2, 0.42, g.y * (0.08 + 1.25 * v) + 0.12 * (fine.y - 0.5)));
       gloss = mix(gloss, 0.95, g.y);
+      float tuft = tex(SKEW * s * 27.0 + vec3(0, 0.1 * grit.x, 0)).z; // moss is small leaves, from close by
+      alb *= mix(1.0, 0.35 + 2.4 * smoothstep(0.3, 0.75, 0.6 * tuft + 0.4 * dust.y), max(0.8 * touch, 0.35 * close) * smoothstep(0.18, 0.32, g.x + 0.2 * (fine.y - 0.5)) * (1.0 - smoothstep(0.2, 0.4, g.y)));
     }
     alb *= 1.0 - 0.55 * pool; gloss = mix(gloss, 1.6, pool);
   }

@@ -275,6 +275,8 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
     lean += (clamp((-swing / dt) * 0.12, -0.17, 0.17) - lean) * (1 - Math.exp(-dt * 0.55));
 
     // Eyes
+    // A thumb that only rests while the other one walks does not close the eyes, nor right after
+    if ([...fingers.values()].some((f) => f.walks && f.moved >= 12)) for (const f of fingers.values()) f.since = stamp;
     const resting = [...fingers.values()].some((f) => f.moved < 12 && stamp - f.since > 600);
     const shut = (pressed > 0 && stamp - pressed > 180) || resting || held.has('Space');
     onFor = looked !== null && looked === wasOn ? onFor + dt : 0;

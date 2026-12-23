@@ -226,7 +226,7 @@ export const draft = (kind: Kind, mind: Mind, thaw: number, lately: number[]): R
   const furnish = (list: number[]): void => {
     // Where there is no space for it, a chair
     let kind_ = pick(list);
-    const place = (size: number): { x: number; z: number } | null => spot(room, size, undefined, { x: room.x, z: room.z, r: room.what === 5 ? 0 : 0.9 });
+    const place = (size: number): { x: number; z: number } | null => spot(room, size, undefined, { x: room.x, z: room.z, r: room.what === 5 ? 0 : size > 0.9 ? 1.35 : 0.9 });
     let at = place(kind_ === 2 ? 1.0 : kind_ === 1 ? 0.45 : 0.75);
     if (!at) {
       kind_ = 1;
