@@ -767,9 +767,9 @@ vec3 sunlight(vec3 q, vec3 n) {
 }
 
 float lampOf() { return FORM.w * max(smoothstep(0.1, 0.6, FORM.x), heart()); }
-vec3 lampColour() {
-  if (MORE.x < 0.5) return vec3(1.0, 0.44, 0.14) * (MORE.y > 0.5 ? step(0.12, tex(vec3(uTime * 0.7, SEED, 0.5)).x - 0.2) * 0.85 + 0.15 : 1.0);
-  return vec3(0.42, 0.62, 0.85) * (0.35 + 0.9 * tex(vec3(uTime * 0.9, SEED, 0.2)).y + 0.25 * sin(uTime * 41.0)); // a television, showing nothing
+vec3 lampColour() { // uneven, but slowly: light that flashes more than three times in a second is dangerous to some
+  if (MORE.x < 0.5) return vec3(1.0, 0.44, 0.14) * (MORE.y > 0.5 ? 0.15 + 0.85 * smoothstep(0.28, 0.4, tex(vec3(uTime * 0.12, SEED, 0.5)).x) : 1.0);
+  return vec3(0.42, 0.62, 0.85) * (0.4 + 0.9 * tex(vec3(uTime * 0.16, SEED, 0.2)).y + 0.08 * sin(uTime * 7.0)); // a television, showing nothing
 }
 
 // Where the sun lands on the walls or the floor is a lamp too, and the brightest one: no need to find it by chance.

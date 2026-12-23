@@ -564,22 +564,22 @@ export class World {
             }
           }
           room.branch = clamp(room.branch + dt * 0.006 * unrest * (room.what === 4 ? 0.4 : 1));
-          room.form = room.what === 4 ? 0 : clamp(room.form + dt * 0.004 * stillness);
+          if (room.what !== 0 || room.form > 0.03 || room.figure < 0.6) room.form = room.what === 4 ? 0 : clamp(room.form + dt * 0.004 * stillness);
           room.figure = clamp(room.figure + dt * 0.012 * dread);
           this.leave(room, s, dt);
+        }
+        // Nor does it stand in a doorway: it makes way while one looks elsewhere
+        if (!inView && !(room.ice && room.ice.left > 0) && room.lift > -0.3 && room.shape !== 3 && this.bars(room)) {
+          const far = Math.hypot(room.x, room.z) || 1;
+          room.x -= (room.x / far) * dt * 1.5;
+          room.z -= (room.z / far) * dt * 1.5;
         }
         // Late, and where nobody was looking, there is more than one.
         if (s.depth > 1 && room.shape !== 5 && room.kind !== 'ice' && room.d > 2.4) {
           const crowd = (this.thaw - 0.45) * 2.2 + seen * 0.5 + dread * 0.5 - room.dice * 0.9;
           if (room.figure > 0.35) room.many = !room.ice && crowd > 0.35 ? (crowd > 0.8 ? 2 : 1) : 0;
           if (room.many > 0) room.z = clamp(room.z, -room.d + 2.4, room.d - 2.4);
-          // Never in front of a door
-          const bars = (k: number): boolean => room.doors.some((e) => {
-            if (e.flat || e.shut) return false;
-            const p = placeOf(room, e);
-            return [0.4, 1.0].some((far) => Math.hypot(room.x - p.x + p.nx * far, room.z + k * 0.95 - p.z + p.nz * far) < 0.85);
-          });
-          const free = [1, 2].findIndex((k) => bars(k) || bars(-k)); // how many to each side, before one is
+          const free = [1, 2].findIndex((k) => this.bars(room, k) || this.bars(room, -k)); // how many to each side, before one is in a doorway
           if (free >= 0) room.many = Math.min(room.many, free);
         }
         // It is always seen from the back.
@@ -599,6 +599,15 @@ export class World {
     this.unmake(dt, eye);
   }
 
+  // Is it, or the one so many places from it, in front of a door?
+  private bars(room: Room, k = 0): boolean {
+    return room.doors.some((e) => {
+      if (e.flat || e.shut || e.side === 4) return false;
+      const p = placeOf(room, e);
+      return [0.5, 1, 1.5].some((far) => Math.hypot(room.x - p.x + p.nx * far, room.z + k * 0.95 - p.z + p.nz * far) < 0.9);
+    });
+  }
+
   private fail(dt: number): void {
     if (this.failing < 0) {
       // Where there is a lamp to go out, if possible
@@ -607,10 +616,12 @@ export class World {
     }
     const before = this.failing;
     const t = (this.failing += dt);
-    const shake = Math.sin(t * 31) * Math.sin(t * 13.7 + 1) > 0.1 ? 1 : 0.25;
-    this.power = t < 1.6 ? shake * (1 - t * 0.35) : t < 2 ? 0 : t < 2.15 ? 0.5 : t < 17 ? 0 : t < 19.5 ? shake * ((t - 17) / 2.5) : 1;
+    // It sinks and comes back unevenly, but never flashes: more than three times in a second is dangerous to some
+    const uneven = 0.8 + 0.2 * Math.cos(t * 7);
+    const ramp = (from: number, to: number): number => clamp((t - from) / (to - from)) ** 2;
+    this.power = t < 2 ? uneven * (1 - ramp(0, 2)) : t < 17 ? 0 : t < 20 ? uneven * ramp(17, 20) : Math.min(1, uneven + (t - 20));
     // Meanwhile
-    if (before < 9 && t >= 9) for (const { room, depth } of this.sights) if (depth > 0) this.slip(room);
+    if (before < 9 && t >= 9) for (const { room, depth } of this.sights) if (depth === 9 || (depth > 0 && room.window.side === 0 && room.shape !== 5)) this.slip(room);
   }
 
   private melt(room: Room, dt: number, hit: Hit, wet: number, shut: boolean, every: number): void {

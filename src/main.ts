@@ -182,6 +182,7 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
 
   let last = performance.now();
   let slow = 0;
+  let lived = 0; // seconds by the clock on the wall
   let skipped = false; // the page was not being shown
   let frame = 0;
   let clock = 0;
@@ -211,17 +212,18 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
     frame++;
     if (frame === 4) ember.classList.add('out');
     // A slower machine gets a softer picture, not a slower one.
-    if (!skipped) slow += (Math.min(real, 0.5) - slow) * (1 - Math.exp(-real / 0.6));
+    if (!skipped) slow += (Math.min(real, 6) - slow) * (1 - Math.exp(-real / 0.6));
     skipped = false;
     kept += real;
-    if (clock < 2.5) [slow, kept] = [0.016, 0];
+    lived += real;
+    if (lived < 2.5 || frame < 6) [slow, kept] = [0.016, 0];
     if (kept > 2 && !(import.meta.env.DEV && 'steady' in window)) {
       const to = (k: number): void => {
         scale = Math.min(most, scale * k);
         kept = 0;
         size();
       };
-      if (slow > 0.0245 && scale > 0.22) {
+      if (slow > 0.0245 && scale > 0.18) {
         // If less to draw was no quicker, twice, it is something else that is busy, and this would be for nothing.
         // Twice, as pictures come at the pace of the screen, and a little quicker may not show
         if (cuts > 1 && slow > slower * 0.93) {
@@ -231,7 +233,7 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
         } else {
           if (cuts === 0 || slow < slower * 0.93) [slower, fuller, cuts] = [slow, scale, 0];
           cuts++;
-          to(slow > 0.034 ? 0.72 : 0.85);
+          to(slow > 0.12 ? 0.45 : slow > 0.034 ? 0.72 : 0.85);
           fine = scale;
         }
       } else if (slow < 0.0175 && scale < most * 0.99 && kept > (scale * 1.18 > fine * 1.05 ? 25 : 6)) {
