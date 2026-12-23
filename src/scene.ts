@@ -120,6 +120,14 @@ float house(vec3 p, float g) {
   float d = box(p - vec3(0, 0.36, 0), vec3(0.46, 0.36, 0.34));
   vec3 r = vec3(p.x, p.y - 0.72, abs(p.z));
   float roof = max(dot(r.yz, vec2(0.77, 0.64)) - 0.245, max(abs(p.x) - 0.54, -r.y - 0.06));
+  if (g > 3.0) { // the one that can be entered: snow lies on it unevenly, and hangs from it while it is cold
+    roof -= 0.016 * (tex(vec3(p.x * 1.3, p.y, p.z * 1.3) + 0.4).x - 0.2);
+    if (r.z > 0.36 && abs(r.y + 0.12) < 0.14 && abs(p.x) < 0.53) {
+      float id = floor(p.x / 0.031), h1 = hash(id * 1.7 + 3.0), len = 0.13 * h1 * h1 * smoothstep(0.5, 0.1, uThaw);
+      vec2 at = vec2((fract(p.x / 0.031) - 0.5 + 0.5 * (fract(h1 * 17.0) - 0.5)) * 0.031, r.z - 0.447);
+      if (len > 0.01) roof = min(roof, max(length(at) - 0.0045 * clamp(1.0 + (r.y + 0.06) / len, 0.0, 1.0), max(r.y + 0.058, -r.y - 0.07 - len)));
+    }
+  }
   d = min(d, roof);
   d = min(d, box(p - vec3(0.22, 1.05, 0.08), vec3(0.055, 0.17, 0.055)));
   vec3 w = vec3(abs(p.x) - 0.22, p.y - 0.42, abs(p.z) - 0.34);
@@ -661,7 +669,7 @@ float march(inout vec3 p, inout vec3 rd, float far, int steps) {
     if (s >= tp) {
       wet(p, rd, t, tp);
       p += rd * tp; t += tp; s = 0.002;
-      if (!pass(p, rd)) { s = FAR; break; }
+      if (!pass(p, rd)) { slack = 0.0; return FAR; } // nothing is there yet, and no water either
       tp = portal(p, rd);
     }
   }
@@ -1229,7 +1237,18 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
       way = normalize(reflect(rd, n) + ball() * 0.22 * max(1.0 - gloss, 0.0) + n * 0.02);
       k = vec3(min(shine, 1.0) / p1) / max(alb, 0.02); skinlit = false; home = -1;
     } else k = vec3(1.0 / (1.0 - p1));
-    if (dT < near) own += exp(-max(lights, 0.0) * 95.0) * lamp * vec3(1.0, 0.45, 0.13) * 7.0 * (THING.w == 1.0 ? mix(0.12, 1.0, smoothstep(1.2, 4.0, t)) : 1.0);
+    if (dT < near) {
+      float glow = THING.w == 1.0 ? mix(0.12, 1.0, smoothstep(1.2, 4.0, t)) : 1.0;
+      if (THING.w == 1.0 && FORM.x > 2.0) { // curtains, a lamp somewhere behind them, and now and then somebody
+        vec3 h = q - vec3(THING.x, MORE.z, THING.y);
+        h.xz *= rot(THING.z);
+        h /= FORM.x * 1.25;
+        vec2 g = vec2(abs(h.x) - 0.22, h.y - 0.42);
+        glow *= mix(0.55, 0.13, smoothstep(0.018, 0.05, abs(g.x) + 0.16 * g.y + 0.01 * sin(g.x * 420.0))) * (0.5 + 0.9 * exp(-90.0 * dot(g - vec2(0.02, -0.03), g - vec2(0.02, -0.03))));
+        glow *= 0.12 + 0.88 * smoothstep(0.03, 0.045, length((h.xy - vec2(-uPass * 0.2, 0.36)) * vec2(1.0, 0.42)));
+      }
+      own += exp(-max(lights, 0.0) * 95.0) * lamp * vec3(1.0, 0.45, 0.13) * 7.0 * glow;
+    }
   }
 #ifndef LIGHT
   // In a reflection there is no second pass to do it
@@ -1384,7 +1403,7 @@ void main() {
   enter(0);
   if (under) {
     float d = min(surface ? tw : t, 24.0);
-    vec3 dye = mix(vec3(0.5, 0.95, 0.9), vec3(1.7, 0.85, 0.42), warm), thin = exp(-d * mix(vec3(0.42, 0.2, 0.21), vec3(0.15), warm));
+    vec3 dye = mix(vec3(0.5, 0.95, 0.9), vec3(1.25, 0.95, 0.62), warm), thin = exp(-d * mix(vec3(0.42, 0.2, 0.21), vec3(0.15), warm));
     skin *= dye * thin;
     col = mix(murk * 1.1 * above, col * dye, thin);
   } else if (!sky) { float d = min(reach, 24.0); col = fogged(col, d); skin *= exp(-d * d * 0.0042); }
