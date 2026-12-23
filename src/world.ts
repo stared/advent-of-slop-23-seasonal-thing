@@ -80,8 +80,12 @@ export class World {
 
   // ---- What is behind a door
   private kindFor(from: Room): Kind {
-    const { longing, dread, unrest, stillness, seen } = this.mind;
+    const { seen } = this.mind;
     const t = this.thaw;
+    // It is what one is more than anything else that leads somewhere
+    const traits = [this.mind.longing, this.mind.dread, this.mind.unrest, this.mind.stillness].map((x) => x * x);
+    const all = Math.max(0.12, traits.reduce((a, b) => a + b));
+    const [longing = 0, dread = 0, unrest = 0, stillness = 0] = traits.map((x) => (2 * x) / all);
     const deep = from.base < this.tide - 2.5;
     const want: Record<Kind, number> = {
       plain: 1.3,
@@ -104,7 +108,7 @@ export class World {
     let total = 0;
     const scale = kinds.map((k) => {
       const ago = this.kindsLately.indexOf(k);
-      return (total += want[k] * (ago < 0 ? 1 : ago < 2 ? 0 : ago < 5 ? 0.2 : 0.7));
+      return (total += want[k] * (ago < 0 ? 1 : ago < 2 ? 0 : ago < 5 ? 0.3 : 0.8));
     });
     const at = Math.random() * total;
     return kinds[scale.findIndex((s) => s > at)] ?? 'plain';
@@ -528,7 +532,7 @@ export class World {
       const on = looked === room && !shut;
       if (on && room.what < 5 && this.crossed > 0) {
         const i = room.figure > 0.6 && room.form < 0.4 ? 4 : room.what;
-        this.looks[i] = (this.looks[i] ?? 0) + dt;
+        this.looks[i] = (this.looks[i] ?? 0) + (i === 4 ? 0.4 : 1) * dt; // everything looked at ends as somebody
       }
       if (s.depth === 0 && this.crossed > 0) {
         const { kind } = room.furn;
@@ -743,7 +747,8 @@ export class World {
     this.power = 1;
     this.kindsLately = ['plain'];
     const most = (list: number[], least: number, or: number): number => (Math.max(...list) < least ? or : list.indexOf(Math.max(...list)));
-    this.mind.ice = most(this.looks, 9, 5);
+    const last = this.mind.winters < 2 ? 0 : this.mind.ice; // the first year it was a tree
+    this.mind.ice = most(this.looks.map((x, i) => (i === last ? x * 0.5 : x)), 6, 5);
     this.mind.beside = most(this.stays, 6, 1);
     this.looks.fill(0);
     this.stays.fill(0);

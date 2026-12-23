@@ -219,12 +219,12 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
     if (lived < 2.5 || frame < 6) [slow, kept] = [0.016, 0];
     if (kept > 2 && !(import.meta.env.DEV && 'steady' in window)) {
       const to = (k: number): void => {
-        scale = Math.min(most, scale * k);
+        scale = Math.min(most, Math.max(0.24, scale * k)); // any less and one cannot tell what it is
         kept = 0;
         size();
       };
       // Thirty clear pictures in a second are better here than sixty blurred ones
-      if (slow > (scale > 0.56 ? 0.0245 : 0.037) && scale > 0.18) {
+      if (slow > (scale > 0.56 ? 0.0245 : 0.037) && scale > 0.245) {
         // If less to draw was no quicker, twice, it is something else that is busy, and this would be for nothing.
         // Twice, as pictures come at the pace of the screen, and a little quicker may not show
         if (cuts > 1 && slow > slower * 0.93) {

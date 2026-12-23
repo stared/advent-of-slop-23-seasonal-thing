@@ -51,17 +51,19 @@ export const dwell = (mind: Mind, now: Moment): void => {
     mind[name] += (goal - mind[name]) * (1 - Math.exp(-dt / seconds));
   };
   if (now.shut) {
-    toward('dread', 1, 14);
+    toward('dread', 1, 8);
     toward('unrest', 0, 30);
     return;
   }
-  if (now.flinch) mind.dread = clamp(mind.dread + 0.07);
-  if (now.behind) toward('dread', 1, 22);
-  if (now.speed > 1.1) toward('unrest', 1, 9);
-  else toward('unrest', 0, 60);
+  // Who swings about all the time does not flinch, and who stares at a door is not looking over the shoulder
+  if (now.flinch) mind.dread = clamp(mind.dread + 0.12 * (1 - mind.unrest) ** 2);
+  if (now.behind && now.steady < 2.5 && now.speed < 2) toward('dread', 1, 12);
+  else toward('dread', 0, 90);
+  if (now.speed > 1.1) toward('unrest', 1, 15);
+  else toward('unrest', 0, 40);
   if (now.on && now.speed < 0.5) {
     toward('longing', 1, 26);
-    toward('dread', 0, 90);
+    toward('dread', 0, 120);
   } else if (now.steady > 2.5 && !now.behind) {
     toward('stillness', 1, 30);
     toward('unrest', 0, 25);
