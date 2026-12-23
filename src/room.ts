@@ -12,8 +12,9 @@ export type Door = {
   back: number; // which door it is on the other side
   shut: boolean;
   unseen: number; // seconds since it was last in view
+  flat: boolean; // a picture: one sees through it, and that is all
 };
-export const kinds = ['plain', 'corridor', 'hall', 'ice', 'snow', 'attic', 'dark', 'stairs', 'pool', 'table', 'rain', 'cell'] as const;
+export const kinds = ['plain', 'corridor', 'hall', 'ice', 'snow', 'attic', 'dark', 'stairs', 'pool', 'table', 'rain', 'cell', 'dacha', 'chairs'] as const;
 export type Kind = (typeof kinds)[number];
 
 export type Room = {
@@ -56,9 +57,9 @@ export type Room = {
 const r = Math.random;
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 export const pick = <T>(list: readonly T[]): T => list[Math.floor(r() * list.length)] as T;
-const door = (side: number, off = 0, sill = 0, half = 0.62): Door => ({ side, off, sill, half, to: null, back: 0, shut: false, unseen: 0 });
+const door = (side: number, off = 0, sill = 0, half = 0.62): Door => ({ side, off, sill, half, to: null, back: 0, shut: false, unseen: 0, flat: half < 0.38 });
 
-export const topOf = (half: number): number => (half > 0.5 ? 2.2 : 2);
+export const topOf = (half: number): number => (half > 0.5 ? 2.2 : half > 0.38 ? 2 : 0.62);
 
 // The same as floorAt() in scene.ts
 export const floorAt = (room: Room, x: number, z: number): number => {
@@ -100,6 +101,7 @@ const blank = (kind: Kind): Room => ({
 const clear = (room: Room, x: number, z: number, size: number): boolean => {
   if (Math.abs(x) > room.w - size * 0.8 || Math.abs(z) > room.d - size * 0.8) return false;
   return room.doors.every((d) => {
+    if (d.flat) return true;
     const p = placeOf(room, d);
     // The way in, a metre and a half of it
     const t = clamp(-((x - p.x) * p.nx + (z - p.z) * p.nz), 0, 1.5);
@@ -346,6 +348,26 @@ export const draft = (kind: Kind, mind: Mind, thaw: number, lately: number[]): R
     bulb(0.8, 0, 0, 1.75);
     if (r() < longing + dread) Object.assign(room, { what: 4, figure: 0.95, x: 0, z: 2.35 });
     room.cold = cold * 0.4;
+  } else if (kind === 'dacha') {
+    // A house of the right size, with snow round it, in a room
+    size(5.4, 6.2, 5.6, 6.4, 3.9, 4.4);
+    room.shape = 5;
+    room.param = 0.16;
+    room.skin = pick([0, 5]);
+    walls(1, 0.62, [3, r() < 0.5 ? 0 : 1]);
+    room.weather = r() < 0.7 ? 1 : 2;
+    Object.assign(room, { what: 1, form: 3.3, lights: 1, x: (r() - 0.5) * 1.5, z: 1.3, facing: 0, lift: 0.1 });
+    room.doors.push(door(4, room.x, room.z - 1.52, 0.4));
+    if (r() < 0.5) room.doors.push(door(pick([0, 1]), -room.d + 1.4));
+    room.cold = cold;
+  } else if (kind === 'chairs') {
+    size(2.6, 3.4, 2.8, 3.6, 2.8, 4);
+    room.skin = pick([3, 0, 5]);
+    for (const side of [2, 3]) room.doors.push(door(side, pick([-1, 1]) * (room.w - 0.85)));
+    light(0.8);
+    if (room.window.side === 0 || r() < 0.4) bulb(0.7);
+    room.furn = { kind: 10, x: 0, z: 0, turn: room.window.side !== 0 ? (room.window.side * Math.PI) / 2 : 0 };
+    if (r() < 0.3 + dread) Object.assign(room, { what: 4, figure: 0.95, x: room.window.side * -(room.w - 0.7), z: 0.2 });
   } else if (kind === 'rain') {
     size(2.4, 3.2, 2.6, 3.4, 3.2, 4.2);
     room.skin = pick([3, 2, 0]);
@@ -375,7 +397,24 @@ export const draft = (kind: Kind, mind: Mind, thaw: number, lately: number[]): R
     Object.assign(room, { what: 5, form: 0 });
   }
   room.doors = room.doors.slice(0, 4);
+  if (r() < 0.38) hang(room);
   return room;
+};
+
+// A picture on a wall, if there is a place for one
+export const hang = (room: Room): number => {
+  if ([3, 5, 6].includes(room.shape) || room.doors.length > 3 || room.kind === 'ice') return -1;
+  for (let i = 0; i < 30; i++) {
+    const side = Math.floor(r() * 4);
+    if (room.shape === 2 && side < 2) continue;
+    const long = (side < 2 ? room.d : room.w) - 0.8;
+    const off = (r() * 2 - 1) * long;
+    if (side < 2 && room.window.side === (side === 0 ? 1 : -1) && Math.abs(off - room.window.z) < room.window.r + 0.7) continue;
+    if (room.doors.some((d) => d.side === side && Math.abs(d.off - off) < d.half + 0.75)) continue;
+    room.doors.push(door(side, off, 1.28, 0.36));
+    return room.doors.length - 1;
+  }
+  return -1;
 };
 
 // Where one begins. The first time it is a tree.

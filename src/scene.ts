@@ -76,7 +76,7 @@ float rod(vec3 p, vec3 a, vec3 b, float r) {
   vec3 pa = p - a, ba = b - a;
   return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)) - r;
 }
-float topOf(float hw) { return hw > 0.5 ? 2.2 : 2.0; }
+float topOf(float hw) { return hw > 0.5 ? 2.2 : hw > 0.38 ? 2.0 : 0.62; } // the smallest are pictures
 
 float fir(vec3 p, float g) {
   float top = 2.25 * g;
@@ -114,7 +114,9 @@ float house(vec3 p, float g) {
   d = min(d, roof);
   d = min(d, box(p - vec3(0.22, 1.05, 0.08), vec3(0.055, 0.17, 0.055)));
   vec3 w = vec3(abs(p.x) - 0.22, p.y - 0.42, abs(p.z) - 0.34);
-  tip = min(tip, box(w, vec3(0.05, 0.075, 0.004)) * g);
+  d = max(d, -box(w, vec3(0.05, 0.075, 0.012)));
+  tip = min(tip, max(box(w + vec3(0, 0, 0.012), vec3(0.048, 0.073, 0.004)), 0.0) * g);
+  d = min(d, max(min(abs(w.x), abs(w.y - 0.015)) - 0.004, box(w, vec3(0.05, 0.075, 0.006))));
   return d * g * 0.85;
 }
 
@@ -236,7 +238,7 @@ float thing(vec3 p) {
 }
 
 // What is left of the ice is kept in a small block of distances, see ice.ts
-float iceBlock(vec3 p) {
+float iceBlock(vec3 p, bool fine) {
   float s = ICE.z;
   if (s < 0.001) return 9.0;
   vec3 g = (p - vec3(ICE.x, 0.0, ICE.y)) / s; // in cells, from the middle of the floor
@@ -249,10 +251,13 @@ float iceBlock(vec3 p) {
   k = min(k, 2.0 * half_ - 0.5);
   float d = textureLod(uIce, vec3(k.xy / vec2(${GX}.0, ${GY}.0), (k.z + ICE.w * ${GZ}.0) / ${GZ * 10}.0), 0.0).r;
   d = d * s + out_ * s;
+  if (!fine) return d * 0.95 + 0.05; // a little less of it, never more
   if (d > 0.3) return d * 0.85;
   vec4 m = tex(p * vec3(0.9, 0.3, 0.9) + SEED), n = tex(p * 1.7 + SEED);
   return (d + (m.y - 0.5) * 0.11 + (n.x - 0.5) * 0.035) * 0.75;
 }
+
+float iceBlock(vec3 p) { return iceBlock(p, true); }
 
 float chair(vec3 p) {
   vec3 q = vec3(abs(p.x), p.yz);
@@ -270,7 +275,7 @@ float furniture(vec3 p) {
   if (kind < 0.5) return 9.0;
   p -= vec3(FURN.y, 0.0, FURN.z);
   if (kind > 3.5 && kind < 6.5) { p.y = H - p.y; kind -= 3.0; } // on the ceiling, as if it had always been there
-  vec2 size = kind < 1.5 ? vec2(0.42, 1.1) : kind < 2.5 ? vec2(1.2, 1.1) : kind < 3.5 ? vec2(0.68, 1.0) : kind < 7.5 ? vec2(2.6, 1.1) : kind < 8.5 ? vec2(0.85, 2.2) : vec2(0.6, 1.2);
+  vec2 size = kind < 1.5 ? vec2(0.42, 1.1) : kind < 2.5 ? vec2(1.2, 1.1) : kind < 3.5 ? vec2(0.68, 1.0) : kind < 7.5 ? vec2(2.6, 1.1) : kind < 8.5 ? vec2(0.85, 2.2) : kind < 9.5 ? vec2(0.6, 1.2) : vec2(2.1, 1.1);
   vec2 off = vec2(length(p.xz) - size.x - uLoose * 0.8, p.y - size.y - uLoose);
   float b = length(max(off, 0.0));
   if (b > 0.2) return b;
@@ -326,6 +331,14 @@ float furniture(vec3 p) {
     float coat = clamp(round(q.x / 0.17), -2.0, 2.0) * 0.17;
     linen = length(vec3((q.x - coat) * 1.4, q.y - clamp(q.y, -0.35, 0.55), q.z)) - 0.1 - 0.05 * (tex(q * vec3(2.0, 0.3, 2.0)).x - 0.5);
     return min(d, linen * 0.6) * 0.9;
+  }
+  if (kind > 9.5) { // chairs, all one way, but one
+    vec2 id = clamp(round(p.xz / vec2(0.82, 0.95)), vec2(-1.0), vec2(1.0));
+    vec3 q = p - vec3(id.x * 0.82, 0, id.y * 0.95);
+    float a = 0.25 * (hash(id.x * 3.0 + id.y * 7.0 + SEED) - 0.5);
+    if (id == vec2(1.0, 0.0)) a += 3.0;
+    q.xz *= rot(a);
+    return chair(q) * 0.9;
   }
   // a television on a stool
   float d = box(p - vec3(0, 0.86, 0), vec3(0.3, 0.24, 0.2)) - 0.03;
@@ -433,8 +446,24 @@ float fittings(vec3 p) {
     vec2 f = abs(vec2(q.x, q.y - 1.0)) - vec2(0.45, 1.05);
     d = min(d, max(abs(max(f.x, f.y)) - 0.045, abs(q.z) - 0.08));
     q -= vec3(-0.42, 1.0, -0.08);
-    q.xz *= rot(1.9);
+    q.xz *= rot(1.5);
     d = min(d, box(q - vec3(0.4, 0, 0), vec3(0.4, 0.99, 0.02)));
+  }
+  if (SHAPE < 4.5 || SHAPE > 5.5) {
+    // Boards along the foot of the walls, and round the doors and the pictures
+    vec2 wall = vec2(W - abs(p.x), D - abs(p.z));
+    float foot = SKIN == 1.0 || GROWN > 0.3 || SHAPE == 3.0 ? 9.0 : max(min(wall.x, wall.y) - 0.02, p.y - 0.1);
+    if (min(wall.x, wall.y) < 0.4) for (int k = 0; k < 4; k++) {
+      float s = DA[k].x;
+      if (s < 0.0 || s > 3.5) continue;
+      vec2 q = s < 1.5 ? vec2(p.x * (s < 0.5 ? 1.0 : -1.0) - W, p.z) : vec2(p.z * (s < 2.5 ? 1.0 : -1.0) - D, p.x);
+      if (q.x < -0.4 || q.x > 0.3) continue;
+      float hw = DB[k].w, y = p.y - DA[k].z, a = abs(q.y - DA[k].y), top = topOf(hw);
+      float f = hw > 0.38 ? max(a - hw, y - top) : max(a - hw, abs(y - top * 0.5) - top * 0.5);
+      d = min(d, max(max(abs(f - 0.045) - 0.045, -0.028 - q.x), q.x - 0.1));
+      if (hw > 0.38) foot = max(foot, min(hw - a, 0.35 + q.x));
+    }
+    d = min(d, foot);
   }
   if (MORE.x < 0.5 && LAMP.x > 0.01) {
     vec3 q = p - LAMP.yzw;
@@ -478,7 +507,7 @@ float map(vec3 p) {
 float rough(vec3 p, bool ice) {
   p.y -= BASE;
   float d = min(min(shell(p), fittings(p)), min(furniture(p), thing(p)));
-  return ice ? min(d, iceBlock(p)) : d;
+  return ice ? min(d, iceBlock(p, false)) : d;
 }
 
 // ---- Through the doors
@@ -497,7 +526,7 @@ float portal(vec3 p, vec3 rd) {
     if (du < 1e-5) continue;
     float t = max(u / du, 0.0);
     float y = p.y + rd.y * t - BASE - sill;
-    if (t < best && abs(a + da * t - at) < hw + 0.03 && y > -0.2 && y < topOf(hw) + 0.03) { best = t; gate = k; }
+    if (t < best && abs(a + da * t - at) < hw + 0.03 && y > (hw > 0.38 ? -0.2 : -0.02) && y < topOf(hw) + 0.03) { best = t; gate = k; }
   }
   return best;
 }
@@ -567,7 +596,7 @@ vec3 sunDir() { return SHAPE == 5.0 ? normalize(vec3(0.55, 1.0, -0.5)) : normali
 
 // How much of the light of the window reaches q
 float beam(vec3 q) {
-  if (SHAPE == 5.0) return 0.2;
+  if (SHAPE == 5.0) return 0.1;
   if (WIN.x == 0.0) return 0.0;
   vec3 l = sunDir();
   float t = (W * WIN.x - q.x) / l.x;
@@ -625,7 +654,7 @@ float visible(vec3 q, vec3 l, float far, bool sun) {
     if (walls) d = min(d, shell(p));
     if (d < 0.003 + 0.003 * t) return 0.0;
     if (ice) {
-      float e = iceBlock(p);
+      float e = iceBlock(p, false);
       if (e < 0.004) { ice = false; k = 0.5; } else d = min(d, e);
     }
     t += max(d, 0.02);
@@ -646,7 +675,13 @@ vec3 lampColour() {
   return vec3(0.42, 0.62, 0.85) * (0.35 + 0.9 * tex(vec3(uTime * 0.9, SEED, 0.2)).y + 0.25 * sin(uTime * 41.0)); // a television, showing nothing
 }
 
+// Where the sun lands on the walls or the floor is a lamp too, and the brightest one: no need to find it by chance.
+bool lands() { return WIN.x != 0.0 && SHAPE < 2.5 && GROWN < 0.3; }
+vec3 paint(vec3 q, vec3 n);
+
 vec3 direct(vec3 q, vec3 n) {
+  bool bySun = false;
+  vec3 spot = vec3(0), spotN = vec3(0);
   vec3 pick = vec3(0), way = vec3(0);
   float total = 0.0, far = 0.0;
   if (WIN.x != 0.0) {
@@ -660,14 +695,30 @@ vec3 direct(vec3 q, vec3 n) {
     float w = lum(v);
     if (w > 0.0) { total += w; pick = v / w; way = e; far = d - 0.03; }
   }
+  if (lands()) {
+    float a = rnd() * 6.2832, o = sqrt(rnd()) * WIN.w;
+    vec3 l = sunDir(), at = vec3(W * WIN.x, WIN.z + sin(a) * o, WIN.y + cos(a) * o);
+    vec3 t = vec3(2.0 * W / abs(l.x), at.y / l.y, (D + sign(l.z) * at.z) / max(abs(l.z), 1e-3));
+    float k = min(t.x, min(t.y, t.z));
+    vec3 p1 = at - l * k, n1 = k == t.y ? vec3(0, 1, 0) : k == t.x ? vec3(WIN.x, 0, 0) : vec3(0, 0, sign(l.z));
+    p1 += n1 * 0.03;
+    vec3 e = p1 - q;
+    float r2 = dot(e, e), d = sqrt(r2);
+    e /= max(d, 1e-3);
+    float b = beam(p1);
+    vec3 v = uSky * SUN * 0.22 * b * abs(l.x) * WIN.w * WIN.w * max(dot(n, e), 0.0) * max(-dot(n1, e), 0.0) / max(r2, 0.12);
+    float w = lum(v);
+    total += w;
+    if (w > 0.0 && rnd() * total < w) { pick = v / w; way = e; far = d - 0.05; bySun = true; spot = p1; spotN = n1; }
+  }
   if (SHAPE == 5.0) { // the whole sky
     vec3 e = vec3((rnd() * 2.0 - 1.0) * W, H, (rnd() * 2.0 - 1.0) * D) - q;
     float r2 = dot(e, e), d = sqrt(r2);
     e /= d;
-    vec3 v = uSky * SKY * 0.55 * max(dot(n, e), 0.0) * max(e.y, 0.0) * 4.0 * W * D / 3.1416 / max(r2, 0.3);
+    vec3 v = uSky * SKY * 0.38 * max(dot(n, e), 0.0) * max(e.y, 0.0) * 4.0 * W * D / 3.1416 / max(r2, 0.3);
     float w = lum(v);
     total += w;
-    if (w > 0.0 && rnd() * total < w) { pick = v / w; way = e; far = d; }
+    if (w > 0.0 && rnd() * total < w) { pick = v / w; way = e; far = d; bySun = false; }
   }
   if (LAMP.x > 0.01) {
     vec3 at = LAMP.yzw + (MORE.x < 0.5 ? ball() * 0.05 : vec3(0));
@@ -683,7 +734,7 @@ vec3 direct(vec3 q, vec3 n) {
     vec3 v = lampColour() * LAMP.x * turn * max(dot(n, e), 0.0) / max(r2, 0.03);
     float w = lum(v);
     total += w;
-    if (w > 0.0 && rnd() * total < w) { pick = v / w; way = e; far = d - 0.07; }
+    if (w > 0.0 && rnd() * total < w) { pick = v / w; way = e; far = d - 0.07; bySun = false; }
   }
   float what = THING.w, lamp = lampOf();
   if (lamp > 0.01 && (what < 1.5 || what == 3.0)) {
@@ -703,9 +754,10 @@ vec3 direct(vec3 q, vec3 n) {
     vec3 v = vec3(1.0, 0.42, 0.12) * lamp * 0.42 * max(dot(n, e), 0.0) / max(r2, 0.06);
     float w = lum(v);
     total += w;
-    if (w > 0.0 && rnd() * total < w) { pick = v / w; way = e; far = d - 0.07; }
+    if (w > 0.0 && rnd() * total < w) { pick = v / w; way = e; far = d - 0.07; bySun = false; }
   }
   if (total < 1e-5) return vec3(0);
+  if (bySun) pick *= paint(spot, spotN) / 0.22 * visible(spot, sunDir(), 9.0, true);
   return pick * total * visible(q + n * 0.02, way, far, false);
 }
 
@@ -808,7 +860,7 @@ vec3 wallPaint(vec3 q, vec3 s, vec4 n1, vec4 n2, float up, out float gloss, out 
 }
 
 vec3 paint(vec3 q, vec3 n) {
-  float dT = thing(q), dF = furniture(q), cloth = linen, dI = iceBlock(q), dX = fittings(q), dR = shell(q);
+  float dT = thing(q), dF = furniture(q), cloth = linen, dI = iceBlock(q, false), dX = fittings(q), dR = shell(q);
   float m = min(min(dR, dX), min(dT, min(dF, dI)));
   if (dI == m) return vec3(0.42, 0.52, 0.57);
   if (dT == m) return THING.w == 1.0 || THING.w == 3.0 ? vec3(0.18, 0.15, 0.12) : mix(vec3(0.035, 0.04, 0.032), vec3(0.1), FORM.y);
@@ -850,7 +902,8 @@ vec3 follow(vec3 p, vec3 rd, int home, int bounces, bool ice) {
     if (dot(n, rd) > 0.0) n = -n;
     left *= paint(q, n);
     if (b > 0) { float go = clamp(lum(left) * 5.0, 0.15, 1.0); if (rnd() > go) return got; left /= go; }
-    got += left * (direct(q, n) + sunlight(q, n));
+    got += left * direct(q, n);
+    if (C != home || !lands() || shell(q) > 0.03 + 0.006 * t) got += left * sunlight(q, n);
     home = C;
     p += n * 0.03;
     rd = normalize(n + ball() * 0.998);
@@ -867,7 +920,7 @@ vec2 inside(vec3 q, vec3 rd, out float glow) {
     d = thing(p);
     glow += exp(-tip * 48.0) * 0.3 + exp(-tip * 11.0) * 0.018;
     if (d < 0.004 || t > 3.0 || p.y < 0.0 || abs(p.x) > W || abs(p.z) > D) break;
-    float e = iceBlock(p);
+    float e = iceBlock(p, false);
     if (t > 0.15 && e > 0.02) break;
     t += max(min(d, max(-e, 0.05)) * 0.9, 0.025);
   }
@@ -1003,7 +1056,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
       k = vec3(1.0 / 0.55);
       if (rnd() < 0.45) {
         float w = 0.1;
-        for (int i = 0; i < 8; i++) { float e = iceBlock(q - n * w); if (e > 0.01) break; w += max(-e, 0.08); }
+        for (int i = 0; i < 8; i++) { float e = iceBlock(q - n * w, false); if (e > 0.01) break; w += max(-e, 0.08); }
         about = -n; from = p - n * (w + 0.04);
         k *= exp(-w * vec3(0.6, 0.3, 0.24)) * 2.0;
       }
@@ -1014,7 +1067,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
       way = normalize(reflect(rd, n) + ball() * 0.22 * max(1.0 - gloss, 0.0) + n * 0.02);
       k = vec3(min(shine, 1.0) / p1) / max(alb, 0.02); skinlit = false; home = -1;
     } else k = vec3(1.0 / (1.0 - p1));
-    if (dT < near) own += exp(-lights * 95.0) * lamp * vec3(1.0, 0.45, 0.13) * 7.0;
+    if (dT < near) own += exp(-max(lights, 0.0) * 95.0) * lamp * vec3(1.0, 0.45, 0.13) * 7.0;
   }
 #ifndef LIGHT
   // In a reflection there is no second pass to do it

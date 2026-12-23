@@ -56,6 +56,7 @@ export class Ice {
   private falling = 0; // speed, cells per second, 0 if nothing falls
   private offset = 0;
   private wait = Math.random();
+  private every = this.wait;
   private seed = Math.floor(Math.random() * 1000);
 
   // shape: below zero where there is ice, in metres
@@ -95,12 +96,12 @@ export class Ice {
   }
 
   // Returns what has come down
-  live(dt: number, heat: Heat): Fall | null {
+  live(dt: number, heat: Heat, every = 0.25): Fall | null {
     const fall = this.falling > 0 ? this.drop(dt) : null;
     this.wait -= dt;
     if (this.wait > 0 || this.left <= 0) return fall;
-    const step = 0.22 - this.wait;
-    this.wait = 0.22;
+    const step = this.every - this.wait;
+    this.wait = this.every = every;
     this.melt(step, heat);
     if (this.falling === 0) this.support(heat);
     this.measure();
@@ -119,6 +120,7 @@ export class Ice {
         ii < 0 || kk < 0 || ii >= GX || kk >= GZ || jj >= GY || (jj >= 0 && (amount[at(ii, jj, kk)] ?? 0) < 0.45);
       const bare = a < 0.97 || free(i + 1, j, k) || free(i - 1, j, k) || free(i, j + 1, k) || free(i, j - 1, k) || free(i, j, k + 1) || free(i, j, k - 1);
       let h = heat.within ? heat.within(x, y, z) : 0;
+      if (!bare && h < 0.01) return;
       if (bare) {
         // What runs down the sides cuts grooves
         const groove = 0.4 + 1.2 * grainAt(i * 1.9 + this.seed, 3, k * 1.9 + this.seed);
@@ -239,56 +241,55 @@ export class Ice {
 
   private measure(): void {
     const { amount, far } = this;
+    const [Y, Z] = [GX, GX * GY];
     let left = 0;
-    const side = (n: number): number => (amount[n] ?? 0) - 0.5;
+    for (let n = 0; n < N; n++) {
+      left += amount[n] as number;
+      far[n] = 40;
+    }
+    // Where it changes between two neighbours, the surface is somewhere between them
+    const between = (n: number, m: number): void => {
+      const a = (amount[n] as number) - 0.5;
+      const b = (amount[m] as number) - 0.5;
+      if (a > 0 === b > 0) return;
+      const t = a / (a - b);
+      if (t < (far[n] as number)) far[n] = t;
+      if (1 - t < (far[m] as number)) far[m] = 1 - t;
+    };
     for (let k = 0, n = 0; k < GZ; k++)
       for (let j = 0; j < GY; j++)
         for (let i = 0; i < GX; i++, n++) {
-          const a = side(n);
-          left += amount[n] ?? 0;
-          let d = 40;
-          const near = (m: number): void => {
-            const b = side(m);
-            if (a > 0 !== b > 0) d = Math.min(d, a / (a - b));
-          };
-          if (i > 0) near(n - 1);
-          if (i < GX - 1) near(n + 1);
-          if (j > 0) near(n - GX);
-          if (j < GY - 1) near(n + GX);
-          if (k > 0) near(n - GX * GY);
-          if (k < GZ - 1) near(n + GX * GY);
-          far[n] = d;
+          if (i < GX - 1) between(n, n + 1);
+          if (j < GY - 1) between(n, n + Y);
+          if (k < GZ - 1) between(n, n + Z);
         }
-    // Two sweeps carry it outwards
-    const sweep = (way: 1 | -1): void => {
-      const list = way === 1 ? BEFORE : AFTER;
-      for (let q = 0; q < N; q++) {
-        const n = way === 1 ? q : N - 1 - q;
-        const i = n % GX;
-        const j = Math.floor(n / GX) % GY;
-        const k = Math.floor(n / (GX * GY));
-        let d = far[n] ?? 40;
-        for (const [a, b, c, w] of list) {
-          const [u, v, t] = [i + a, j + b, k + c];
-          if (u < 0 || v < 0 || t < 0 || u >= GX || v >= GY || t >= GZ) continue;
-          d = Math.min(d, (far[at(u, v, t)] ?? 40) + w);
-        }
+    // Along each axis there and back, and once more for the corners: near enough
+    const line = (from: number, step: number, count: number): void => {
+      let d = 40;
+      let n = from;
+      for (let q = 0; q < count; q++, n += step) {
+        const f = far[n] as number;
+        d = f < d + 1 ? f : d + 1;
+        far[n] = d;
+      }
+      d = 40;
+      n -= step;
+      for (let q = 0; q < count; q++, n -= step) {
+        const f = far[n] as number;
+        d = f < d + 1 ? f : d + 1;
         far[n] = d;
       }
     };
-    sweep(1);
-    sweep(-1);
-    for (let n = 0; n < N; n++) if (side(n) > 0) far[n] = -(far[n] ?? 0);
+    for (let k = 0; k < GZ; k++) for (let j = 0; j < GY; j++) line(j * Y + k * Z, 1, GX);
+    for (let k = 0; k < GZ; k++) for (let i = 0; i < GX; i++) line(i + k * Z, Y, GY);
+    for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) line(i + j * Y, Z, GZ);
+    // That is the way round by the streets; as the crow flies it is less
+    for (let n = 0; n < N; n++) {
+      const f = far[n] as number;
+      const d = f < 1 ? f : 1 + (f - 1) * 0.62;
+      far[n] = (amount[n] as number) > 0.5 ? -d : d;
+    }
     this.left = left < 14 ? 0 : left;
     this.version++;
   }
 }
-const BEFORE: [number, number, number, number][] = [];
-const AFTER: [number, number, number, number][] = [];
-for (let c = -1; c <= 1; c++)
-  for (let b = -1; b <= 1; b++)
-    for (let a = -1; a <= 1; a++) {
-      const n = a + 3 * (b + 3 * c);
-      if (n < 0) BEFORE.push([a, b, c, Math.hypot(a, b, c)]);
-      if (n > 0) AFTER.push([a, b, c, Math.hypot(a, b, c)]);
-    }

@@ -1,7 +1,7 @@
 // The rooms together: what is behind which door, what becomes of it, and what of it can be seen.
 import { type Fall, type Heat } from './ice';
 import { clamp, type Mind } from './mind';
-import { beam, type Door, draft, floorAt, kinds, type Kind, opening, pick, placeOf, type Room, sillOf, THICK, topOf, toSun } from './room';
+import { beam, type Door, draft, hang, floorAt, kinds, type Kind, opening, pick, placeOf, type Room, sillOf, THICK, topOf, toSun } from './room';
 import { COLUMNS, SLOTS, SPOTS } from './scene';
 
 export type { Room } from './room';
@@ -81,6 +81,8 @@ export class World {
       attic: 0.35 + 2.8 * longing,
       dark: 0.3 + 2.2 * dread,
       stairs: deep || from.kind === 'stairs' ? 0 : 0.4 + 1.2 * t,
+      dacha: 0.3 + 0.8 * stillness + 0.8 * longing,
+      chairs: 0.4 + 0.8 * dread + 0.4 * unrest,
       pool: 0.45 + 0.8 * t + 0.6 * stillness,
       table: 0.3 + 1.8 * longing,
       rain: 0.3 + 1.2 * longing + 0.8 * t,
@@ -130,10 +132,26 @@ export class World {
     return copy;
   }
 
+  // What a picture is of: a room that is somewhere, and from which one is seen
+  private paint(from: Room, i: number): void {
+    for (let n = 0; n < 4; n++) {
+      const of = draft(pick(['plain', 'table', 'chairs', 'dark', 'attic', 'hall'] as const), this.mind, this.thaw, []);
+      of.doors = of.doors.filter((d) => !d.flat);
+      const j = hang(of);
+      if (j < 0) continue;
+      this.link(from, i, of, j);
+      this.past.push(of);
+      return;
+    }
+    const d = from.doors[i];
+    if (d) d.shut = true;
+  }
+
   private make(from: Room, i: number): void {
     const { dread, seen, unrest } = this.mind;
     const d = from.doors[i];
     if (!d || d.to || d.shut) return;
+    if (d.flat) return this.paint(from, i);
     const old = this.past.filter((room) => room !== from && !this.sights.some((s) => s.room === room) && room.doors.every((e) => e.to !== from));
     let next: Room;
     if (this.crossed > 2 && old.length > 0 && Math.random() < 0.08 + 0.25 * dread + 0.12 * seen) {
@@ -142,7 +160,7 @@ export class World {
         // The very room, if it can be had
         next = room;
         this.past = this.past.filter((p) => p !== room);
-        for (const e of next.doors) e.to = null;
+        for (const e of next.doors) if (!e.flat) e.to = null;
       } else next = this.again(room);
     } else {
       const kind = this.kindFor(from);
@@ -151,7 +169,7 @@ export class World {
       if (next.what < 5) this.whatsLately = [next.what, ...this.whatsLately].slice(0, 2);
       if (next.shape === 0 || next.shape === 6) next.grown = clamp((seen * 1.5 + unrest * 0.4 + this.thaw * 0.4 - 0.6) * (0.4 + next.dice));
     }
-    const ways = next.doors.map((e, j) => ({ e, j })).filter(({ e }) => !e.shut && e.side !== 4 && !e.to);
+    const ways = next.doors.map((e, j) => ({ e, j })).filter(({ e }) => !e.shut && !e.flat && e.side !== 4 && !e.to);
     const way = next.kind === 'stairs' ? (from.base > this.tide - 1.2 || Math.random() < 0.6 ? ways[0] : ways[1]) : pick(ways);
     if (way) this.link(from, i, next, way.j);
   }
@@ -299,7 +317,7 @@ export class World {
     };
     const wet = this.water - room.base;
     if (wet < 1.5) {
-      if (room.what < 5 && room.lift > -0.3 && room.form + room.figure + room.branch > 0.15)
+      if (room.what < 5 && room.kind !== 'dacha' && room.lift > -0.3 && room.form + room.figure + room.branch > 0.15)
         for (let k = -room.many; k <= room.many; k++) out(room.x, room.z + k * 0.95, 0.52);
       const { kind, x: fx, z: fz, turn } = room.furn;
       if (kind === 1) out(fx, fz, 0.5);
@@ -308,6 +326,22 @@ export class World {
       if (kind === 7) out(fx, clamp(z, fz - 1.75, fz + 1.75), 1.12);
       if (kind === 8) for (const k of [-0.3, 0.3]) out(fx + Math.cos(turn) * k, fz - Math.sin(turn) * k, 0.62);
       if (kind === 9) out(fx, fz, 0.6);
+      if (kind === 10) {
+        const side = Math.abs(Math.sin(turn)) > 0.5;
+        const [ex, ez] = [(side ? 1.45 : 1.3) - Math.abs(x), (side ? 1.3 : 1.45) - Math.abs(z)];
+        if (ex > 0 && ez > 0) {
+          if (ex < ez) x += (Math.sign(x) || 1) * ex;
+          else z += (Math.sign(z) || 1) * ez;
+        }
+      }
+      if (room.kind === 'dacha') {
+        const [ex, ez] = [2.15 - Math.abs(x - room.x), 1.68 - Math.abs(z - room.z)];
+        const porch = Math.abs(x - room.x) < 0.3 && z < room.z;
+        if (ex > 0 && ez > 0 && !porch) {
+          if (ex < ez) x += (Math.sign(x - room.x) || 1) * ex;
+          else z += (Math.sign(z - room.z) || 1) * ez;
+        }
+      }
       if (room.shape === 1) for (const s of [-1, 1]) for (let k = -room.param; k <= room.param; k++) out(s * room.w * 0.45, k * 2.4, 0.5);
       if (room.shape === 4) {
         const [ex, ez] = [room.w - 0.7 - Math.abs(x), room.d - 0.7 - Math.abs(z)];
@@ -335,7 +369,7 @@ export class World {
     // Walls, and the ways through them
     const [sx, sz] = [room.w - 0.32, room.d - 0.32];
     const inWay = room.doors.find((d) => {
-      if (d.side === 4 || d.shut || !d.to) return false;
+      if (d.side === 4 || d.shut || d.flat || !d.to) return false;
       const p = placeOf(room, d);
       const along = d.side < 2 ? z - d.off : x - d.off;
       const u = (x - p.x) * p.nx + (z - p.z) * p.nz;
@@ -350,7 +384,7 @@ export class World {
       z = clamp(z, -sz, sz);
     }
     for (const d of room.doors) {
-      if (d.shut || !d.to) continue;
+      if (d.shut || d.flat || !d.to) continue;
       const p = placeOf(room, d);
       const u0 = (eye.x - p.x) * p.nx + (eye.z - p.z) * p.nz;
       const u1 = (x - p.x) * p.nx + (z - p.z) * p.nz;
@@ -390,8 +424,8 @@ export class World {
       const on = looked === room && !shut;
       room.gone = s.depth === 9 || shut ? room.gone + dt : 0;
       const wet = this.levelIn(room) - room.base;
-      if (room.ice) this.melt(room, dt, hit, wet, shut);
-      if (room.what < 5) {
+      if (room.ice) this.melt(room, dt, hit, wet, shut, s.depth > 1 ? 0.9 : 0.25);
+      if (room.what < 5 && room.kind !== 'dacha') {
         if (on) this.regard(room, dt);
         if (wet > 1.7 && room.kind !== 'pool') {
           room.figure = clamp(room.figure + dt * 0.05);
@@ -436,7 +470,7 @@ export class World {
     this.unmake(dt, eye);
   }
 
-  private melt(room: Room, dt: number, hit: Hit, wet: number, shut: boolean): void {
+  private melt(room: Room, dt: number, hit: Hit, wet: number, shut: boolean, every: number): void {
     const { ice } = room;
     if (!ice) return;
     const lit = room.lights * clamp((room.form - 0.1) * 2);
@@ -460,7 +494,7 @@ export class World {
       holds: (a, b, c) => core > 0 && b < tall && Math.hypot(a - x, c - z) < core,
     };
     const before = ice.left;
-    const fall = ice.live(dt, heat);
+    const fall = ice.live(dt, heat, every);
     if (fall) this.falls.push({ ...fall, room });
     const gone = Math.max(0, ice.start - ice.left) * ice.s ** 3;
     room.puddle = Math.max(room.puddle, Math.min(1.9, Math.sqrt(gone) * 1.35));
@@ -490,7 +524,7 @@ export class World {
     if (room.figure < 0.6 || room.lift < -0.3 || room.many > 0 || room.known < 2) return;
     if (room.ice && [0.5, 1, 1.4].some((y) => (room.ice?.distance(room.x, y, room.z) ?? 9) < 0.1)) return;
     if (Math.random() > dt * (s.depth === 9 ? 0.12 : 0.045)) return;
-    const ways = room.doors.filter((d) => d.to && !d.shut && d.side !== 4 && d.to.what === 5 && d.to.lift === 0 && d.to.shape !== 3 && d.unseen > 0.5);
+    const ways = room.doors.filter((d) => d.to && !d.shut && !d.flat && d.side !== 4 && d.to.what === 5 && d.to.lift === 0 && d.to.shape !== 3 && d.unseen > 0.5);
     const d = ways.length > 0 ? pick(ways) : undefined;
     if (!d?.to) return;
     const p = placeOf(room, d);
@@ -509,7 +543,7 @@ export class World {
     for (const s of this.sights)
       s.room.doors.forEach((d, i) => {
         d.unseen += dt;
-        if (d.shut || !d.to || d.unseen < 5 || d.to === this.here || this.crossed < 1) return;
+        if (d.shut || d.flat || !d.to || d.unseen < 5 || d.to === this.here || this.crossed < 1) return;
         const p = placeOf(s.room, d);
         if (s.depth === 0 && Math.hypot(p.x - eye.x, p.z - eye.z) < 1.8) return;
         if (this.sights.some((o) => o.room === d.to && o.depth < 9)) return;
@@ -525,7 +559,7 @@ export class World {
   // After the eyes have been closed for an instant, not all of it is where it was.
   slip(room: Room): void {
     const { longing, dread, unrest } = this.mind;
-    if (room.what === 5 || room.kind === 'ice') return;
+    if (room.what === 5 || room.kind === 'ice' || room.kind === 'dacha') return;
     if (!(room.ice && room.ice.left > 0) && room.lift === 0) {
       room.x = clamp(room.x + (Math.random() - 0.5) * 0.5, -room.w + 0.7, room.w - 0.7);
       room.z = clamp(room.z + (Math.random() - 0.5) * 0.8, -room.d + 0.8, room.d - 0.8);
