@@ -19,6 +19,8 @@ cell of a block: sun, lamps, water and the gaze take it away where they reach it
 one looks and walks (staying, turning away, rushing) decides which rooms come next and what becomes of what is in them.
 Nothing says so.
 
+Some rooms are met again and remember it. It all goes under in the end, and then it is winter.
+
 ## Sources
 
 No pictures, models or recordings: everything seen is a distance field in one WebGL2 shader, everything heard is
@@ -30,10 +32,13 @@ in a Bathtub. Their trailers were watched for pacing, light and colour; nothing 
 
 ## How it was made
 
-Claude Opus 5.6 in Claude Code, from a short brief: a first version in about an hour, then a longer rework of the
-controls, the light, the ice and the plan of rooms, after the first person to walk in got stuck. Other agents, with no
-part in the making, reviewed screenshots between rounds. Tokens used for the first version, reviewers included: about
-139 thousand written, 594 thousand read, and 7.1 million read again from cache. The rework is not counted yet.
+Claude Opus 5.6 in Claude Code, from a short brief: a first version in about an hour, then a much longer rework of the
+controls, the light, the ice and the plan of rooms, after the first person to walk in got stuck. Between rounds other
+agents, with no part in the making, looked at screenshots and said what was weak. Small programs walk through the rooms
+before every push, to find the places where one would get stuck. Nobody but programs has checked the sound.
+
+Tokens, everything together, reviewers included: about 600 thousand written, 2.6 million read, and 56 million read again
+from cache.
 
 ## Running it
 
