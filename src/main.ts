@@ -154,6 +154,8 @@ const start = (gl: WebGL2RenderingContext): void => {
     const mouse = !point.touch;
     const edge = (v: number): number => Math.sign(v) * Math.max(0, Math.abs(v) - 0.5) ** 1.5;
     if (mouse) eye.turn -= edge(point.x) * dt * 2.1 * calm;
+    // Left alone in front of a wall, one is slowly turned back towards the doors.
+    if (mouse && steady > 9 && wasOn === null) eye.turn += (Math.round(eye.turn / Math.PI) * Math.PI - eye.turn) * dt * 0.06;
     if (held.has('ArrowLeft') || held.has('KeyA')) eye.turn += dt * 0.8;
     if (held.has('ArrowRight') || held.has('KeyD')) eye.turn -= dt * 0.8;
     const ease = 1 - Math.exp(-dt * 2.6);

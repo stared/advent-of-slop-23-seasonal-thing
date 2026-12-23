@@ -238,7 +238,7 @@ float shell(vec3 p, int c, float lz) {
     if (sign(p.x) == uC[c].x) rib *= smoothstep(0.0, 0.5, length(vec2(lz, p.y - WY)) - WR);
     float grownSide = smin(arch, p.y + 0.02, 0.9) - 0.34 * rib * smoothstep(-0.2, 0.9, p.y) + 0.1 * sin(p.z * 2.1 + p.y * 3.0) * 0.4;
     if (sign(p.x) == uC[c].x) grownSide = max(grownSide, -(length(vec2(lz, p.y - WY)) - WR));
-    d = mix(d, min(grownSide, d + 0.25), o);
+    d = mix(d, smin(grownSide, d + 0.3, 0.3), o);
   }
   float across = L * 0.5 - abs(lz) - 0.16;
   vec2 door = abs(vec2(p.x, p.y - 1.0)) - vec2(0.68, 1.28);
@@ -411,7 +411,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
     g = grown(vec3(p.x - bend(p.z), p.yz));
     float v = veins(vec3(p.x - bend(p.z), p.yz));
     alb = mix(alb, vec3(0.07, 0.13, 0.035) * (0.5 + 1.6 * n2.x), smoothstep(0.16, 0.3, g.x + 0.2 * (fine.y - 0.5)));
-    alb = mix(alb, vec3(0.1, 0.028, 0.024), smoothstep(0.2, 0.32, g.y * (0.35 + v) + 0.1 * (fine.y - 0.5)));
+    alb = mix(alb, vec3(0.05, 0.033, 0.027) * (0.4 + 1.2 * fine.z), smoothstep(0.2, 0.32, g.y * (0.35 + v) + 0.1 * (fine.y - 0.5)));
     gloss = mix(gloss, 0.95, g.y);
   }
 
@@ -423,7 +423,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
       vec4 m = vec4(W - abs(q.x), q.y, H - q.y, L * 0.5 - 0.16 - abs(q.z));
       vec2 lo = min(m.xz, m.yw), hi = max(m.xz, m.yw);
       float second = min(max(lo.x, lo.y), min(hi.x, hi.y));
-      ao *= mix(0.05, 1.0, smoothstep(-0.02, 0.4, second)) * mix(0.35, 1.0, smoothstep(0.0, 0.32, min(dF, min(dT, dI))));
+      ao *= mix(0.05, 1.0, smoothstep(-0.02, 0.4, second + uOther[c] * 1.5)) * mix(0.35, 1.0, smoothstep(0.0, 0.32, min(dF, min(dT, dI))));
     }
     ao = 0.15 + 0.85 * ao;
   }

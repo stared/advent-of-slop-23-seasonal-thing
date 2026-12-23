@@ -46,7 +46,7 @@ export class Sound {
     this.wet.connect(room).connect(this.lid);
     this.lid.connect(this.out).connect(limit).connect(ctx.destination);
     this.out.gain.value = 0;
-    this.out.gain.setTargetAtTime(0.8, ctx.currentTime, 2.5);
+    this.out.gain.setTargetAtTime(1.1, ctx.currentTime, 2.5);
 
     const air = (type: BiquadFilterType, frequency: number, q: number): { gain: GainNode; filter: BiquadFilterNode } => {
       const source = ctx.createBufferSource();
@@ -68,7 +68,6 @@ export class Sound {
     this.hum = ctx.createGain();
     this.hum.gain.value = 0.05;
     this.hum.connect(this.lid);
-    this.hum.connect(this.wet);
     for (const [f, type] of [[36.7, 'sine'], [55.1, 'triangle'], [73.7, 'sine'], [110.9, 'sine']] as const) {
       const o = ctx.createOscillator();
       o.type = type;
@@ -116,24 +115,26 @@ export class Sound {
     const r = Math.random;
     const ease = (p: AudioParam, v: number, s = 0.6): unknown => p.setTargetAtTime(v, now, s);
     ease(this.lid.frequency, under ? 380 : shut ? 900 : 9000 * 0.12 ** stare, under ? 1 : 0.2);
+    // It goes away for a while, and that is worse.
+    const swell = Math.max(0.06, Math.sin(now * 0.11) * 0.6 + Math.sin(now * 0.047 + 1) * 0.6);
     const gust = 0.5 + 0.5 * Math.sin(now * 0.23) * Math.sin(now * 0.071 + 2);
-    ease(this.wind.gain.gain, (0.012 + 0.06 * gust) * (1 - thaw * 0.75));
+    ease(this.wind.gain.gain, (0.03 + 0.12 * gust) * (1 - thaw * 0.7));
     ease(this.wind.filter.frequency, 230 + 260 * gust);
-    ease(this.breath.gain, shut || under ? 0.05 * Math.max(0, Math.sin(now * 1.45)) ** 2 : 0, 0.15);
-    ease(this.hum.gain, 0.045 + 0.05 * near + 0.05 * mind.dread + (shut ? 0.04 : 0), 1.5);
+    ease(this.breath.gain, shut || under ? 0.11 * Math.max(0, Math.sin(now * 1.45)) ** 2 : 0, 0.15);
+    ease(this.hum.gain, (0.012 + 0.03 * near + 0.028 * mind.dread) * swell + (shut ? 0.03 : 0), 1.5);
     this.drone.forEach((o, i) => ease(o.detune, Math.sin(now * (0.05 + i * 0.017)) * (8 + 60 * mind.unrest) + i * 45 * mind.dread, 1));
 
     if (now > next.drip) {
       const f = 500 + r() * 1500;
-      if (!under) this.tone(now, f, f * 1.7, 0.05, 0.12, 0.025 + 0.03 * r(), r() * 1.8 - 0.9);
-      else this.tone(now, 120 + r() * 200, 420, 0.16, 0.2, 0.06, r() - 0.5);
+      if (!under) this.tone(now, f, f * 1.7, 0.05, 0.12, 0.07 + 0.11 * r(), r() * 1.8 - 0.9);
+      else this.tone(now, 120 + r() * 200, 420, 0.16, 0.2, 0.16, r() - 0.5);
       next.drip = now + (0.15 + r() * 3.4) * (1.5 - thaw * 1.15);
     }
     if (now > next.crack) {
       // A lake settling: high sounds run through ice faster than low ones, so a crack arrives as a falling note.
       const pan = r() * 1.6 - 0.8;
-      if (r() < 0.6) for (let i = 0; i < 1 + r() * 3; i++) this.tone(now + i * (0.1 + r() * 0.25), 2600 + r() * 1500, 90 + r() * 60, 0.24, 0.5, 0.045, pan, 0.08);
-      else this.tone(now, 95 + r() * 40, 41, 2.6, 3.2, 0.1, pan, 0.15, 'triangle');
+      if (r() < 0.6) for (let i = 0; i < 1 + r() * 3; i++) this.tone(now + i * (0.1 + r() * 0.25), 2600 + r() * 1500, 90 + r() * 60, 0.24, 0.5, 0.15, pan, 0.1);
+      else this.tone(now, 95 + r() * 40, 41, 2.6, 3.2, 0.2, pan, 0.15, 'triangle');
       next.crack = now + 5 + r() * 15 + thaw * 14;
     }
     const beat = Math.max(near, shut ? 0.8 : 0) * (0.4 + mind.dread);
@@ -150,7 +151,7 @@ export class Sound {
       if (r() > lost * 0.4) {
         const wrong = r() < lost ? (r() < 0.5 ? -1 : 1) : 0;
         const f = 392 * 2 ** ((step + wrong) / 12) * (1 + (r() - 0.5) * 0.02 * (0.4 + mind.unrest * 2));
-        const loud = 0.014 + 0.022 * Math.max(mind.longing, mind.stillness);
+        const loud = 0.05 + 0.05 * Math.max(mind.longing, mind.stillness);
         this.tone(now, f, f * 0.994, 3, 3.6, loud, -0.3, 0.03);
         this.tone(now, f * 2.76, f * 2.75, 1, 1.1, loud * 0.25, -0.3, 0.03);
       }
