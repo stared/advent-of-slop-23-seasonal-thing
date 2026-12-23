@@ -547,6 +547,14 @@ export class World {
           const crowd = (this.thaw - 0.45) * 2.2 + seen * 0.5 + dread * 0.5 - room.dice * 0.9;
           if (room.figure > 0.35) room.many = !room.ice && crowd > 0.35 ? (crowd > 0.8 ? 2 : 1) : 0;
           if (room.many > 0) room.z = clamp(room.z, -room.d + 2.4, room.d - 2.4);
+          // Never in front of a door
+          const bars = (k: number): boolean => room.doors.some((e) => {
+            if (e.flat || e.shut) return false;
+            const p = placeOf(room, e);
+            return [0.4, 1.0].some((far) => Math.hypot(room.x - p.x + p.nx * far, room.z + k * 0.95 - p.z + p.nz * far) < 0.85);
+          });
+          const free = [1, 2].findIndex((k) => bars(k) || bars(-k)); // how many to each side, before one is
+          if (free >= 0) room.many = Math.min(room.many, free);
         }
         // It is always seen from the back.
         const [bx, bz] = go(s.way, eye.x, eye.z);

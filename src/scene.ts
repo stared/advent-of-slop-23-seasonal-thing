@@ -1116,7 +1116,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
     alb = vec3(0.13, 0.1, 0.075) * (0.5 + n2.y); gloss = 0.4;
     if (MORE.x < 0.5 && LAMP.x > 0.01 && length(q - LAMP.yzw) < 0.06) own += lampColour() * LAMP.x * 9.0;
   } else if (dT < dF && dT < near) {
-    alb = mix(vec3(0.035, 0.04, 0.032), mix(vec3(0.05, 0.044, 0.04), vec3(0.016, 0.013, 0.012), isHair), FORM.y);
+    alb = mix(vec3(0.035, 0.04, 0.032), mix(vec3(0.015, 0.0135, 0.0125), vec3(0.007, 0.006, 0.0055), isHair), FORM.y);
     alb = mix(alb, vec3(0.12, 0.05, 0.045), FORM.z * 0.7) * (0.5 + n2.x);
     if (THING.w == 1.0 || THING.w == 3.0) alb = mix(alb, vec3(0.2, 0.17, 0.13) * (0.4 + n2.y), (1.0 - FORM.y) * FORM.x); // painted wood
     if (THING.w == 1.0 && FORM.y < 0.6) { // boards, and years of weather on them
@@ -1354,18 +1354,19 @@ void main() {
       // Ripples too small to see spread what is reflected, the more the further it is
       vec2 fine = (vec2(rnd(), rnd()) + vec2(rnd(), rnd()) - 1.0) * (0.004 + 0.012 * uThaw) * clamp(-dw.y * 2.5 - 0.15, 0.0, 1.0); // seen along the water it would only glitter
       vec3 up = normalize(vec3((a.x + b.x * 0.5) * calm + drop_.x + fine.x, 1.0, (a.y + b.y * 0.5) * calm + drop_.y + fine.y));
+      // It has no light of its own: only what comes in by the window, or from the lamp, and near it
+      vec3 q = pw - vec3(0, BASE, 0), hang = q - LAMP.yzw;
+      float day = SHAPE == 5.0 ? 1.0 : WIN.x != 0.0 ? 0.25 + 0.75 * exp(-0.3 * dot(q.xz - vec2(WIN.x * W * 0.3, WIN.y), q.xz - vec2(WIN.x * W * 0.3, WIN.y))) : 0.07;
+      vec3 bulb_ = lampColour() * LAMP.x / (0.6 + dot(hang, hang));
       if (!under) {
         vec3 clear = exp(-(t - tw) * vec3(1.5, 0.85, 0.95));
-        // It has no light of its own: only what comes in by the window, or from the lamp, and near it
-        vec3 q = pw - vec3(0, BASE, 0), hang = q - LAMP.yzw;
-        float day = SHAPE == 5.0 ? 1.0 : WIN.x != 0.0 ? 0.25 + 0.75 * exp(-0.3 * dot(q.xz - vec2(WIN.x * W * 0.3, WIN.y), q.xz - vec2(WIN.x * W * 0.3, WIN.y))) : 0.07;
-        col = mix(murk * day + lampColour() * LAMP.x * vec3(0.02, 0.024, 0.016) / (0.6 + dot(hang, hang)), col, clear); skin *= clear;
+        col = mix(murk * day + bulb_ * vec3(0.02, 0.024, 0.016), col, clear); skin *= clear;
         rd = reflect(dw, up); p = pw + vec3(0, 0.012, 0);
         rd.y = abs(rd.y) + 0.004;
         second = 0.04 + 0.96 * pow(1.0 - clamp(dot(up, -dw), 0.0, 1.0), 4.0);
         reach = tw;
       } else {
-        col = mix(col, uSky * 0.4 + uNear, 0.35 + a.x); skin *= 0.65 - a.x;
+        col = mix(col, (uSky * 0.4 + uNear) * (0.12 + 0.88 * day) + bulb_ * (0.25 + a.x), 0.35 + a.x); skin *= 0.65 - a.x;
       }
     }
     if (second <= 0.0) break;
