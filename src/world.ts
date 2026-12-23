@@ -22,6 +22,7 @@ export type Room = {
   bulb: number;
   dice: number;
   other: number; // grown, not built
+  many: number; // how many more of it, before and behind
   known: number; // seconds it has been looked at
 };
 
@@ -72,6 +73,7 @@ export class World {
       branch: 0,
       dice: r(),
       other: 0,
+      many: 0,
       lights: clamp(0.35 + stillness * 0.6 + longing * 0.3 - dread * 0.4),
       window: r() < seen * 0.4 ? 0 : window,
       kind: r() < 0.8 ? 1 + Math.floor(r() * 3) : 0,
@@ -93,7 +95,8 @@ export class World {
     const { longing, dread, unrest, seen } = this.mind;
     return {
       figure: dice < 0.25 + longing + dread * 0.7 ? clamp(longing * 1.1 + dread * 0.6 + seen * 0.3) : 0,
-      branch: clamp(unrest * 0.95 + seen * 0.3 * dice - 0.08),
+      // Nearly a person, or nearly a tree, and rarely both
+      branch: clamp((unrest * 0.95 + seen * 0.3 * dice - 0.08) * (dice < 0.25 + longing + dread * 0.7 ? 0.45 : 1)),
     };
   }
 
@@ -127,6 +130,18 @@ export class World {
       if (!inView(room) || shut || Math.abs(id - here) > 1) {
         const goal = clamp((seen * 1.5 + dread * 0.5 + this.thaw * 0.4 - 0.55) * (0.5 + room.dice));
         room.other += (goal - room.other) * (1 - Math.exp(-dt / 6));
+      }
+      const drowned = this.water > 1.7;
+      if (Math.abs(id - here) > 1 || (id !== here && !inView(room))) {
+        // Late, and where nobody was looking, there is more than one.
+        const crowd = (this.thaw - 0.45) * 2.2 + seen * 0.5 + dread * 0.5 - room.dice * 0.9;
+        room.many = room.figure > 0.35 && room.ice < 0.3 && crowd > 0.35 ? (crowd > 0.8 ? 2 : 1) : 0;
+        if (room.many > 0) room.z = clamp(room.z, -0.5, 0.5);
+      }
+      if (drowned) {
+        room.figure = clamp(room.figure + dt * 0.05);
+        room.fir = clamp(room.fir - dt * 0.03);
+        room.x -= (room.x - Math.sign(room.x) * 0.8) * (1 - Math.exp(-dt / 9));
       }
       if (room.known === 0 && id !== here) {
         const goal = this.becoming(room.dice);
@@ -178,7 +193,7 @@ export class World {
     for (const room of this.rooms.values()) Object.assign(room, { ice: 1, known: 0 });
   }
 
-  pack(base: number): { a: Float32Array; b: Float32Array; c: Float32Array; spots: Float32Array; other: Float32Array } {
+  pack(base: number): { a: Float32Array; b: Float32Array; c: Float32Array; spots: Float32Array; other: Float32Array; many: Float32Array } {
     const a = new Float32Array(CELLS * 4);
     const b = new Float32Array(CELLS * 4);
     const c = new Float32Array(CELLS * 4);
@@ -189,6 +204,7 @@ export class World {
       c.set([r.window, r.kind, r.where, r.bulb * (1 - 0.9 * clamp((this.water - 1.4) / 0.9))], i * 4);
     }
     const other = Float32Array.from({ length: CELLS }, (_, i) => this.room(base + i).other);
-    return { a, b, c, other, spots: Float32Array.from(this.spots.flatMap((s) => [s.x, s.y, s.z, s.w])) };
+    const many = Float32Array.from({ length: CELLS }, (_, i) => this.room(base + i).many);
+    return { a, b, c, other, many, spots: Float32Array.from(this.spots.flatMap((s) => [s.x, s.y, s.z, s.w])) };
   }
 }

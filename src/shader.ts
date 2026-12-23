@@ -32,6 +32,7 @@ uniform vec4 uB[${CELLS}];   // fir, figure, branching, lights
 uniform vec4 uC[${CELLS}];   // side of the window, furniture, where, bulb
 uniform vec4 uSpot[${SPOTS}]; // where the gaze stayed; w > 0 moss, w < 0 sinew
 uniform float uOther[${CELLS}]; // how much of a room was grown rather than built
+uniform float uMany[${CELLS}];  // how many more there are, before and behind
 uniform float uLoose;   // under water nothing is held down
 uniform float uLean;    // it moves as the visitor moves, later
 uniform sampler3D uNoise;
@@ -142,6 +143,9 @@ float thing(vec3 p, int c) {
   p -= vec3(a.x, 0.0, a.y);
   float when = uTime * 0.21 + float(c + uBase) * 2.1;
   p.y -= uLoose * (0.5 + 0.22 * sin(when));
+  float place = uMany[c] > 0.5 ? clamp(round(p.z / 0.95), -uMany[c], uMany[c]) : 0.0;
+  p.z -= place * 0.95;
+  when += place * 0.7;
   float wide = length(p.xz) - 1.5;
   tip = 9.0;
   if (wide > 0.4) return wide;
@@ -419,7 +423,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
     alb = mix(alb, vec3(0.5, 0.58, 0.62), ff * 0.85); gloss = mix(gloss, 0.8, ff);
     g = grown(vec3(p.x - bend(p.z), p.yz));
     float v = veins(vec3(p.x - bend(p.z), p.yz));
-    alb = mix(alb, vec3(0.07, 0.13, 0.035) * (0.5 + 1.6 * n2.x), smoothstep(0.16, 0.3, g.x + 0.2 * (fine.y - 0.5)));
+    alb = mix(alb, vec3(0.06, 0.088, 0.034) * (0.5 + 1.6 * n2.x), smoothstep(0.16, 0.3, g.x + 0.2 * (fine.y - 0.5)));
     alb = mix(alb, vec3(0.05, 0.033, 0.027) * (0.4 + 1.2 * fine.z), smoothstep(0.2, 0.42, g.y * (0.08 + 1.25 * v) + 0.12 * (fine.y - 0.5)));
     gloss = mix(gloss, 0.95, g.y);
   }
@@ -592,7 +596,9 @@ void main() {
     lo = min(lo, s); hi = max(hi, s);
   }
   vec3 then = clamp(textureLod(uThen, uv, 0.0).rgb, lo * 0.8, hi * 1.2);
-  frag = vec4(mix(now, then, uKeep), 1.0);
+  // Averaged as the eye sees it, so that edges against the bright windows come out smooth
+  vec3 c = mix(now / (1.0 + now), then / (1.0 + then), uKeep);
+  frag = vec4(c / max(1.0 - c, 0.02), 1.0);
 }`;
 
 export const print = `#version 300 es
@@ -609,7 +615,7 @@ void main() {
   // The longer it is looked at, the less of it there is to see.
   vec2 e = (uv - uGaze) * asp;
   float centre = exp(-dot(e, e) * 22.0) * uStare;
-  float a = centre * 1.4 * sin(length(e) * 18.0 - uTime * 0.25);
+  float a = centre * 0.6 * sin(length(e) * 18.0 - uTime * 0.25);
   uv += (mat2(cos(a), -sin(a), sin(a), cos(a)) * e - e) / asp * 0.35;
   float lod = centre * 3.2;
   vec2 ca = (uv - 0.5) * 0.0022;

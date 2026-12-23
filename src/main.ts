@@ -298,7 +298,7 @@ const start = (gl: WebGL2RenderingContext): void => {
     // Drawing
     if (!now || !then || !mixed) return;
     const base = here - 3;
-    const { a: ra, b: rb, c: rc, spots, other } = world.pack(base);
+    const { a: ra, b: rb, c: rc, spots, other, many } = world.pack(base);
     const [sky, distant, around] = season(world.thaw);
     gl.viewport(0, 0, now.width, now.height);
     gl.bindFramebuffer(gl.FRAMEBUFFER, now.buffer);
@@ -326,6 +326,7 @@ const start = (gl: WebGL2RenderingContext): void => {
     gl.uniform4fv(place.at('uC'), rc);
     gl.uniform4fv(place.at('uSpot'), spots);
     gl.uniform1fv(place.at('uOther'), other);
+    gl.uniform1fv(place.at('uMany'), many);
     one('uLean', lean);
     one('uLoose', clamp((world.water - 1.5) / 1.4) ** 2);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
