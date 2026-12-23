@@ -35,10 +35,22 @@ void main() {
       sum += texelFetch(uThen, q, 0) * k; w += k;
     }
   }
-  float n = mine ? 1.0 : 0.3; vec3 c = now.rgb;
+  // All count the same at first: if those asked counted for more, they would stand out as stripes
+  float n = 1.0; vec3 c = now.rgb;
   if (w > 0.05) {
     sum /= w; n = sum.a; c = sum.rgb;
     if (mine) { n = min(n + 1.0, 28.0); c = mix(c, now.rgb, 1.0 / n); }
+  } else if (!mine) { // just come into sight: between the nearest that were asked, or the blocks would show
+    vec2 f = vec2(at - uPart) / vec2(3, 2);
+    ivec2 b = ivec2(floor(f)), end = textureSize(uNow, 0); f -= floor(f);
+    vec4 all_ = vec4(0);
+    for (int i = 0; i < 4; i++) {
+      ivec2 o = ivec2(i & 1, i >> 1), r = b + o, q = r * ivec2(3, 2) + uPart;
+      if (any(lessThan(r, ivec2(0))) || any(greaterThanEqual(r, end)) || any(greaterThanEqual(q, ivec2(uRes)))) continue;
+      if (abs(texelFetch(uDeep, q, 0).a - now.a) > 0.05 * now.a) continue;
+      all_ += vec4(texelFetch(uNow, r, 0).rgb, 1) * (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
+    }
+    if (all_.a > 0.05) c = all_.rgb / all_.a;
   }
   frag = vec4(c, n);
 }`;
