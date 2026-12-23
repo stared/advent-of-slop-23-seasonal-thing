@@ -1032,14 +1032,16 @@ vec3 follow(vec3 p, vec3 rd, vec3 n, int home, int bounces, bool ice, bool lit) 
 vec2 inside(vec3 q, vec3 rd, out float glow) {
   float t = 0.02, d = 1.0;
   glow = 0.0;
+  float ice = 0.0; // where it was last ice: its skin is uneven, and the small lights melt a hollow round themselves
   for (int i = 0; i < 34; i++) {
     vec3 p = q + rd * t;
     d = thing(p);
     glow += exp(-tip * 48.0) * 0.3 + exp(-tip * 11.0) * 0.018;
     if (d < 0.004 || t > 3.0 || p.y < 0.0 || abs(p.x) > W || abs(p.z) > D) break;
     float e = iceBlock(p, false);
-    if (t > 0.15 && e > 0.02) break;
-    t += max(min(d, max(-e, 0.05)) * 0.9, 0.025);
+    if (e < 0.02) ice = t;
+    else if (t - ice > 0.75) break;
+    t += max(min(d, max(abs(e), 0.05)) * 0.9, 0.025);
   }
   return vec2(d < 0.008 ? 1.0 : 0.0, t);
 }
