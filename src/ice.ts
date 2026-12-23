@@ -112,7 +112,7 @@ export class Ice {
     const { amount, s } = this;
     const [lx, ly, lz] = heat.toSun;
     const level = heat.water;
-    const pace = (0.008 / s) * dt; // the same metres for coarse cells
+    const pace = (0.0042 / s) * dt; // the same metres for coarse cells
     this.each((n, x, y, z, i, j, k) => {
       const a = amount[n] ?? 0;
       if (a <= 0) return;
