@@ -69,7 +69,7 @@ float fir(vec3 p, float g) {
   for (float k = -1.0; k <= 1.0; k++) {
     float r = clamp(row + k, 2.0, 10.0);
     float y = r * gap;
-    float reach = (1.0 - y / (top * 1.04)) * 0.95 * g;
+    float reach = (1.0 - y / (top * 1.04)) * 0.82 * g;
     float turn = hash(r) * 6.28;
     float a = atan(p.z, p.x) + turn;
     float n = 7.0;
@@ -103,6 +103,7 @@ float figure(vec3 p, float g, float wrong) {
   arm = smin(arm, rod(q, vec3(0.225, 0.99 - low * 0.4, 0.0), vec3(0.2, 0.74 - low, 0.05), 0.041) - fold * 0.35, 0.05);
   arm = smin(arm, rod(q, vec3(0.2, 0.72 - low, 0.055), vec3(0.19, 0.6 - low * 1.4, 0.07), 0.02), 0.03);
   d = smin(d, arm, 0.035);
+  d = smin(d, rod(p, vec3(0, 1.3, 0), vec3(0.012, 1.5, 0.06), 0.07), 0.05);
   float h = length((p - vec3(0.012, 1.53, 0.07)) * vec3(1.08, 0.86, 0.92)) - 0.098;
   vec3 b = p - vec3(0.0, 0.0, -0.045);
   float fall = clamp((1.56 - b.y) / 0.52, 0.0, 1.0);  // it hangs down the back
@@ -110,7 +111,7 @@ float figure(vec3 p, float g, float wrong) {
   h = smin(h, hang, 0.05) - (strand.x - 0.5) * 0.045 - (cloth.y - 0.5) * 0.03;
   hair = h - d;
   d = smin(d, h, 0.025);
-  return d * 0.72 + (1.0 - g) * (1.0 - g) * 0.3;
+  return d * 0.72 + (1.0 - g) * (1.0 - g) * 0.085;
 }
 
 // It starts from where the shoulders would be.
@@ -233,7 +234,8 @@ float shell(vec3 p, int c, float lz) {
   if (o > 0.02) {
     // Vaulted, ribbed: closer to the inside of something
     float arch = 2.62 - length(vec2(p.x, max(p.y - 0.75, 0.0) * 1.05));
-    float rib = pow(abs(cos(p.z * 3.1416 * 0.857 + sin(p.y * 1.7) * 0.25)), 7.0);
+    float rib = pow(abs(cos(p.z * 3.1416 * 0.857 + sin(p.y * 1.7) * 0.25)), 4.0);
+    if (sign(p.x) == uC[c].x) rib *= smoothstep(0.0, 0.5, length(vec2(lz, p.y - WY)) - WR);
     float grownSide = smin(arch, p.y + 0.02, 0.9) - 0.34 * rib * smoothstep(-0.2, 0.9, p.y) + 0.1 * sin(p.z * 2.1 + p.y * 3.0) * 0.4;
     if (sign(p.x) == uC[c].x) grownSide = max(grownSide, -(length(vec2(lz, p.y - WY)) - WR));
     d = mix(d, min(grownSide, d + 0.25), o);
@@ -251,6 +253,8 @@ float map(vec3 p) {
   float d = shell(p, c, lz);
   float rim = 1.0; // nothing grows over the glass
   if (sign(p.x) == uC[c].x) rim = smoothstep(0.02, 0.3, length(vec2(lz, p.y - WY)) - WR);
+  vec2 jamb = abs(vec2(p.x, p.y - 1.0)) - vec2(0.68, 1.28);
+  if (L * 0.5 - abs(lz) < 0.45) rim *= mix(0.2, 1.0, smoothstep(0.02, 0.35, length(max(jamb, 0.0))));
   if (d >= 0.35) d -= slack;
   else if (abs(p.x) < W) {
     vec4 n = tex(p * 0.27);
@@ -357,7 +361,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
     float land = smoothstep(0.012, -0.012, o.y - ridge);
     float white = 1.0 - smoothstep(0.1, 0.35, uThaw);
     float see = mix(sky, 0.05, trees);
-    see = mix(see, mix(0.07, 0.62, white), land);
+    see = mix(see, mix(0.07, 0.42, white), land);
     float level = mix(-0.75, 0.75, smoothstep(0.22, 0.86, uThaw)) + 0.012 * sin(o.x * 9.0 + uTime * 0.7);
     float sea = smoothstep(0.01, -0.01, o.y - level);
     see = mix(see, 0.08 + 0.12 * tex(vec3(o.x * 0.3, o.y * 1.6 - uTime * 0.02, uTime * 0.03)).x + 0.3 * smoothstep(0.03, 0.0, abs(o.y - level)), sea);
@@ -395,7 +399,10 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
     if (n.y > 0.7) { alb *= 0.45; gloss = 0.5; }
     vec4 fine = tex(SKEW * p * 4.3) * 0.6 + tex(SKEW * p.zxy * 2.1) * 0.4;
     n = normalize(n + (fine.xyz - 0.5) * 0.34);
-    alb *= 0.6 + 0.8 * fine.w;
+    vec4 grit = tex(SKEW * p * 15.0);
+    float close = 1.0 - smoothstep(0.8, 4.0, t);
+    n = normalize(n + (grit.xyz - 0.5) * 0.3 * close);
+    alb *= (0.6 + 0.8 * fine.w) * (1.0 + (grit.w - 0.5) * 0.9 * close);
     gloss *= smoothstep(0.35, 0.6, n1.w + 0.3 * (fine.x - 0.5)) * 1.6;
     alb = mix(alb, vec3(0.085, 0.07, 0.062) * (0.4 + 1.2 * fine.w), uOther[c] * 0.85);
     gloss = mix(gloss, 0.75, uOther[c]);
@@ -412,9 +419,11 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
   if (full) {
     ao = clamp(map(p + n * 0.1) / 0.1, 0.0, 1.0) * 0.1 + clamp(map(p + n * 0.24) / 0.24, 0.0, 1.0) * 0.25 + clamp(map(p + n * 0.6) / 0.6, 0.0, 1.0) * 0.65;
     if (wall) {
-      vec3 m = vec3(W - abs(q.x), q.y, H - q.y);
-      float second = max(min(m.x, m.y), min(max(m.x, m.y), m.z));
-      ao *= mix(0.3, 1.0, smoothstep(0.0, 0.4, second));
+      // How far the second nearest side of the room is: near zero in a corner
+      vec4 m = vec4(W - abs(q.x), q.y, H - q.y, L * 0.5 - 0.16 - abs(q.z));
+      vec2 lo = min(m.xz, m.yw), hi = max(m.xz, m.yw);
+      float second = min(max(lo.x, lo.y), min(hi.x, hi.y));
+      ao *= mix(0.05, 1.0, smoothstep(-0.02, 0.4, second)) * mix(0.35, 1.0, smoothstep(0.0, 0.32, min(dF, min(dT, dI))));
     }
     ao = 0.15 + 0.85 * ao;
   }
@@ -448,7 +457,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
     lit += vec3(1.0, 0.5, 0.18) * bulb * (max(dot(n, e), 0.0) * 1.1 + gloss * pow(max(dot(reflect(rd, n), e), 0.0), 30.0)) / (0.12 + r2);
   }
   // Light from the far end of the row, and a little from nowhere
-  lit += uFar * 0.3 * max(n.z * -0.6 + 0.4, 0.0) + uNear * (0.14 + 0.09 * n.y);
+  lit += uFar * 0.3 * max(n.z * -0.6 + 0.4, 0.0) + uNear * (0.08 + 0.05 * n.y);
   if (uB[c].w > 0.01) {
     vec3 e = vec3(uA[c].x, 1.0, uA[c].y) - q;
     lit += vec3(1.0, 0.42, 0.12) * lamp * 0.14 / (0.35 + dot(e, e));
@@ -457,6 +466,8 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
   vec3 col = alb * lit * ao;
   float fres = pow(1.0 - max(dot(n, v), 0.0), 4.0);
   col += lit * gloss * fres * 0.16 * ao;
+
+  if (!block && !wall) col += lit * fres * 0.05;
 
   if (block) {
     vec3 r = refract(rd, normalize(n + (n2.xyz - 0.5) * 0.12), 0.78);
@@ -470,7 +481,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
 
   // Under the water line: light moving on things
   if (q.y < uWater) {
-    float a = tex(vec3(q.xz * 0.35 + uTime * 0.02, uTime * 0.03)).x, b = tex(vec3(q.zx * 0.41 - uTime * 0.016, 0.4 + uTime * 0.021)).y;
+    float a = tex(vec3(q.xz * 0.6 + uTime * 0.02, uTime * 0.03)).x, b = tex(vec3(q.zx * 0.7 - uTime * 0.016, 0.4 + uTime * 0.021)).y;
     col *= 0.8 + 1.1 * pow(smoothstep(0.09, 0.0, abs(a - b)), 3.0);
   }
   return col;
@@ -478,7 +489,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
 
 vec3 fogged(vec3 col, vec3 rd, float t) {
   float ahead = smoothstep(-0.3, 1.0, rd.z);
-  vec3 f = mix(uNear * 0.2, uFar, ahead * ahead) * mix(0.55, 1.0, smoothstep(8.0, 18.0, t));
+  vec3 f = mix(uNear * 0.1, uFar, ahead * ahead) * mix(0.55, 1.0, smoothstep(8.0, 18.0, t));
   return mix(col, f, 1.0 - exp(-t * t * 0.0036));
 }
 
@@ -496,7 +507,7 @@ void main() {
 
   vec3 col = t < 20.5 ? shade(ro + rd * t, rd, t, true) : uFar;
   float above = 0.35 + 0.9 * smoothstep(-0.5, 0.7, rd.y);
-  vec3 murk = uSky * vec3(0.012, 0.024, 0.02) + uFar * vec3(0.05, 0.1, 0.085) + uNear * 0.2;
+  vec3 murk = uSky * vec3(0.012, 0.024, 0.02) + uFar * vec3(0.028, 0.055, 0.047) + uNear * 0.2;
   float reach = t;
 
   if (surface) {

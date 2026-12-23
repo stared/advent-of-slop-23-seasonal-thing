@@ -144,10 +144,8 @@ export class World {
       }
       // It is always seen from the back.
       const away = Math.atan2(room.x + this.bend((id + 0.5) * L) - camera.x, (id + 0.5) * L + room.z - camera.z);
-      if (room.figure > 0.05) {
-        const turn = Math.atan2(Math.sin(-away - room.facing), Math.cos(-away - room.facing));
-        room.facing += turn * (1 - Math.exp(-dt * (inView(room) && !shut ? 0.35 : 4)));
-      }
+      const turn = Math.atan2(Math.sin(-away - room.facing), Math.cos(-away - room.facing));
+      room.facing += turn * (1 - Math.exp(-dt * (inView(room) && !shut ? 0.3 : 4)));
     }
     for (const spot of this.spots) if (spot.w !== 0) spot.w = clamp(spot.w * (1 + dt * 0.012), -1, 1);
   }
@@ -188,7 +186,7 @@ export class World {
       const r = this.room(base + i);
       a.set([r.x, r.z, r.facing, r.ice], i * 4);
       b.set([r.fir, r.figure, r.branch, r.lights], i * 4);
-      c.set([r.window, r.kind, r.where, r.bulb], i * 4);
+      c.set([r.window, r.kind, r.where, r.bulb * (1 - 0.9 * clamp((this.water - 1.4) / 0.9))], i * 4);
     }
     const other = Float32Array.from({ length: CELLS }, (_, i) => this.room(base + i).other);
     return { a, b, c, other, spots: Float32Array.from(this.spots.flatMap((s) => [s.x, s.y, s.z, s.w])) };
