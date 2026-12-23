@@ -1,6 +1,6 @@
 import { drop, noise, program, target, type Target } from './gl';
 import { clamp, dwell, keep, remember } from './mind';
-import { CELLS, print, scene, settle, vertex } from './shader';
+import { CELLS, print, gather, join, paths, scene, share, settle, vertex } from './shader';
 import { hint } from './hint';
 import { Sound } from './sound';
 import { L, World, type Room } from './world';
@@ -33,7 +33,11 @@ const season = (t: number): [Vec, Vec, Vec] => {
 const start = (gl: WebGL2RenderingContext): void => {
   app.append(canvas);
   const place = program(gl, vertex, scene);
+  const walk = program(gl, vertex, paths);
   const rest = program(gl, vertex, settle);
+  const recall = program(gl, vertex, gather);
+  const spread = program(gl, vertex, share);
+  const whole = program(gl, vertex, join);
   const show = program(gl, vertex, print);
   gl.bindVertexArray(gl.createVertexArray());
   const grainOf = noise(gl);
@@ -42,7 +46,7 @@ const start = (gl: WebGL2RenderingContext): void => {
   const world = new World(mind, mind.visits === 0);
   mind.visits++;
   keep(mind);
-  if (import.meta.env.DEV) Object.assign(window, { place: { mind, world, eye: () => eye } });
+  if (import.meta.env.DEV) Object.assign(window, { place: { mind, world, eye: () => eye, scale: () => scale } });
 
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.35 : 1;
   // turn and tilt are where one means to look; yaw and pitch follow at once, but not abruptly.
@@ -117,19 +121,26 @@ const start = (gl: WebGL2RenderingContext): void => {
     world.slip(Math.floor(eye.z / L) + 1);
   });
 
-  let scale = Math.min(1, 1150 / (innerWidth * Math.min(devicePixelRatio, 2)));
+  let scale = Math.min(1, 960 / (innerWidth * Math.min(devicePixelRatio, 2)));
   let now: Target | null = null;
   let then: Target | null = null;
   let mixed: Target | null = null;
+  let [seen, seen0, known, known0, spare, rays]: (Target | null)[] = []; // what the rays found, now and before; its light
   const size = (): void => {
     const ratio = Math.min(devicePixelRatio, 2);
     canvas.width = Math.round(innerWidth * ratio);
     canvas.height = Math.round(innerHeight * ratio);
-    for (const t of [now, then, mixed]) if (t) drop(gl, t);
+    for (const t of [now, then, mixed, seen, seen0, known, known0, spare, rays]) if (t) drop(gl, t);
     const [w, h] = [Math.max(16, Math.round(canvas.width * scale)), Math.max(16, Math.round(canvas.height * scale))];
     now = target(gl, w, h);
     then = target(gl, w, h);
     mixed = target(gl, w, h);
+    seen = target(gl, w, h, 3);
+    seen0 = target(gl, w, h, 3);
+    known = target(gl, w, h);
+    known0 = target(gl, w, h);
+    spare = target(gl, w, h);
+    rays = target(gl, Math.ceil(w / 3), Math.ceil(h / 2));
   };
   size();
   addEventListener('resize', size);
@@ -163,6 +174,7 @@ const start = (gl: WebGL2RenderingContext): void => {
     frame++;
     // A slower machine gets a softer picture, not a slower one.
     slow = real > 0.03 && real < 0.5 ? slow + 1 : Math.max(0, slow - 0.5);
+    if (clock < 1.5) slow = 0;
     if (slow > 24 && scale > 0.22) {
       scale *= 0.8;
       slow = 0;
@@ -309,43 +321,96 @@ const start = (gl: WebGL2RenderingContext): void => {
     sound?.hear({ thaw: world.thaw, near, under, shut, stare, mind });
 
     // Drawing
-    if (!now || !then || !mixed) return;
+    if (!now || !then || !mixed || !seen || !seen0 || !known || !known0 || !spare || !rays) return;
     const base = here - 3;
     const { a: ra, b: rb, c: rc, spots, other, many, size: sizes, what } = world.pack(base);
     const [sky, distant, around] = season(world.thaw);
     gl.viewport(0, 0, now.width, now.height);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, now.buffer);
-    place.use();
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_3D, grainOf);
-    gl.uniform1i(place.at('uNoise'), 0);
-    gl.uniform2f(place.at('uRes'), now.width, now.height);
-    const one = (name: string, v: number): void => gl.uniform1f(place.at(name), v);
-    one('uTime', clock);
-    one('uFrame', frame % 1024);
-    one('uZoom', zoom);
-    one('uThaw', world.thaw);
-    one('uWater', world.water);
-    one('uBend', world.crooked);
-    one('uPass', passing < 0 ? -2.4 - passing * 0.7 : 9);
-    gl.uniform3f(place.at('uCam'), eye.x, eye.y, eye.z);
-    gl.uniformMatrix3fv(place.at('uLook'), false, [...right, ...up, ...forward]);
-    gl.uniform3fv(place.at('uSky'), sky);
-    gl.uniform3fv(place.at('uFar'), distant);
-    gl.uniform3fv(place.at('uNear'), around);
-    gl.uniform1i(place.at('uBase'), base);
-    gl.uniform4fv(place.at('uA'), ra);
-    gl.uniform4fv(place.at('uB'), rb);
-    gl.uniform4fv(place.at('uC'), rc);
-    gl.uniform4fv(place.at('uSpot'), spots);
-    gl.uniform1fv(place.at('uOther'), other);
-    gl.uniform1fv(place.at('uMany'), many);
-    gl.uniform2fv(place.at('uSize'), sizes);
-    gl.uniform1fv(place.at('uWhat'), what);
-    one('uLean', lean);
-    one('uLoose', clamp((world.water - 1.5) / 1.4) ** 2);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const [width, height] = [now.width, now.height];
+    const part = [[0, 0], [1, 1], [2, 0], [0, 1], [1, 0], [2, 1]][frame % 6] as [number, number];
+    const cast = (by: typeof place, into: Target): void => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, into.buffer);
+      gl.viewport(0, 0, into.width, into.height);
+      by.use();
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_3D, grainOf);
+      gl.uniform1i(by.at('uNoise'), 0);
+      gl.uniform2f(by.at('uRes'), width, height);
+      const one = (name: string, v: number): void => gl.uniform1f(by.at(name), v);
+      one('uTime', clock);
+      one('uFrame', frame % 1024);
+      one('uZoom', zoom);
+      one('uThaw', world.thaw);
+      one('uWater', world.water);
+      one('uBend', world.crooked);
+      one('uPass', passing < 0 ? -2.4 - passing * 0.7 : 9);
+      gl.uniform3f(by.at('uCam'), eye.x, eye.y, eye.z);
+      gl.uniformMatrix3fv(by.at('uLook'), false, [...right, ...up, ...forward]);
+      gl.uniform3fv(by.at('uSky'), sky);
+      gl.uniform3fv(by.at('uFar'), distant);
+      gl.uniform3fv(by.at('uNear'), around);
+      gl.uniform1i(by.at('uBase'), base);
+      gl.uniform4fv(by.at('uA'), ra);
+      gl.uniform4fv(by.at('uB'), rb);
+      gl.uniform4fv(by.at('uC'), rc);
+      gl.uniform4fv(by.at('uSpot'), spots);
+      gl.uniform1fv(by.at('uOther'), other);
+      gl.uniform1fv(by.at('uMany'), many);
+      gl.uniform2fv(by.at('uSize'), sizes);
+      gl.uniform1fv(by.at('uWhat'), what);
+      one('uLean', lean);
+      one('uLoose', clamp((world.water - 1.5) / 1.4) ** 2);
+      gl.uniform2i(by.at('uPart'), ...part);
+      gl.uniform1i(by.at('uBounces'), 2);
+      gl.uniform1i(by.at('uDeep'), 1);
+      gl.uniform1i(by.at('uSkin'), 2);
+      gl.uniform1i(by.at('uOwn'), 3);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    for (let i = 1; i < 4; i++) { // not to read what is being drawn
+      gl.activeTexture(gl.TEXTURE0 + i);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+    cast(place, seen);
+    seen.textures.forEach((texture, i) => {
+      gl.activeTexture(gl.TEXTURE1 + i);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+    });
+    cast(walk, rays);
+    gl.viewport(0, 0, width, height);
+    const look3 = [...right, ...up, ...forward];
+    const [res, cam] = [[now.width, now.height], [eye.x, eye.y, eye.z]];
+    type Pass = typeof place;
+    const pass = (by: Pass, into: Target, from: Record<string, WebGLTexture | undefined>, step = 0): void => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, into.buffer);
+      by.use();
+      Object.entries(from).forEach(([name, texture], i) => {
+        gl.activeTexture(gl.TEXTURE0 + i);
+        gl.bindTexture(gl.TEXTURE_2D, texture ?? null);
+        gl.uniform1i(by.at(name), i);
+      });
+      gl.uniform2fv(by.at('uRes'), res);
+      gl.uniform1f(by.at('uZoom'), zoom);
+      gl.uniform1f(by.at('uStep'), step);
+      gl.uniform2i(by.at('uPart'), ...part);
+      gl.uniform3fv(by.at('uCam'), cam);
+      gl.uniform3fv(by.at('uCam0'), before.cam);
+      gl.uniformMatrix3fv(by.at('uLook'), false, look3);
+      gl.uniformMatrix3fv(by.at('uLook0'), false, before.look);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    pass(recall, known, { uNow: rays.texture, uThen: known0.texture, uOld: seen0.texture, uDeep: seen.texture });
+    const found = { uDeep: seen.textures[0], uSkin: seen.textures[1], uOwn: seen.textures[2] };
+    let [light, other_] = [known, spare];
+    for (const step of [1, 2, 4, 8, 16, 32, 3]) {
+      const into = other_;
+      pass(spread, into, { uNow: light.texture, ...found }, step);
+      [light, other_] = [into, light === known ? now : light];
+    }
+    pass(whole, now, { uNow: light.texture, ...found }); // an odd number of steps: it ended in the spare one
+    [seen, seen0, known, known0] = [seen0, seen, known0, known];
 
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, mixed.buffer);
     rest.use();
     gl.bindTexture(gl.TEXTURE_2D, now.texture);
@@ -357,7 +422,6 @@ const start = (gl: WebGL2RenderingContext): void => {
     gl.uniform2f(rest.at('uRes'), now.width, now.height);
     gl.uniform1f(rest.at('uKeep'), 0.88);
     gl.uniform1f(rest.at('uZoom'), zoom);
-    const look3 = [...right, ...up, ...forward];
     gl.uniform3f(rest.at('uCam'), eye.x, eye.y, eye.z);
     gl.uniform3fv(rest.at('uCam0'), before.cam);
     gl.uniformMatrix3fv(rest.at('uLook'), false, look3);
@@ -387,6 +451,6 @@ const start = (gl: WebGL2RenderingContext): void => {
 };
 
 const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
-if (gl) start(gl);
+if (gl && (gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float'))) start(gl);
 else app.classList.add('still'); // no WebGL2: one picture of it, see style.css
 canvas.addEventListener('webglcontextlost', () => location.reload());

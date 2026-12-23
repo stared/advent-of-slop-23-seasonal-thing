@@ -69,26 +69,30 @@ export const noise = (gl: WebGL2RenderingContext): WebGLTexture => {
   return texture;
 };
 
-export type Target = { texture: WebGLTexture; buffer: WebGLFramebuffer; width: number; height: number };
+export type Target = { texture: WebGLTexture; textures: WebGLTexture[]; buffer: WebGLFramebuffer; width: number; height: number };
 
-export const target = (gl: WebGL2RenderingContext, width: number, height: number): Target => {
-  const texture = gl.createTexture();
+export const target = (gl: WebGL2RenderingContext, width: number, height: number, count = 1): Target => {
   const buffer = gl.createFramebuffer();
   const float = gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float');
-  gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(width, height))) + 1, float ? gl.RGBA16F : gl.RGBA8, width, height);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+  const textures = Array.from({ length: count }, (_, i) => {
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(width, height))) + 1, float ? gl.RGBA16F : gl.RGBA8, width, height);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, texture, 0);
+    return texture;
+  });
+  gl.drawBuffers(textures.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
   gl.clearColor(0, 0, 0, 1);
   gl.clear(gl.COLOR_BUFFER_BIT);
-  return { texture, buffer, width, height };
+  return { texture: textures[0] as WebGLTexture, textures, buffer, width, height };
 };
 
-export const drop = (gl: WebGL2RenderingContext, { texture, buffer }: Target): void => {
-  gl.deleteTexture(texture);
+export const drop = (gl: WebGL2RenderingContext, { textures, buffer }: Target): void => {
+  for (const texture of textures) gl.deleteTexture(texture);
   gl.deleteFramebuffer(buffer);
 };

@@ -9,11 +9,22 @@ void main() {
 export const CELLS = 7;
 export const SPOTS = 10;
 
-export const scene = `#version 300 es
+// Twice the same scene: once what each pixel sees, once (light) what light gets there, for one pixel in six at a time.
+const seen = (light: boolean): string => `#version 300 es
+${light ? '#define LIGHT' : ''}
 precision highp float;
 precision highp int;
 precision highp sampler3D;
-out vec4 frag;
+#ifdef LIGHT
+out vec4 oLight;
+uniform sampler2D uDeep, uSkin, uOwn;
+uniform ivec2 uPart;
+vec3 known; // the normal, as the other pass found it
+#else
+layout(location = 0) out vec4 oLight; // how far it is, in the alpha
+layout(location = 1) out vec4 oSkin;  // what the surface makes of it
+layout(location = 2) out vec4 oOwn;   // light that is not from a surface being lit; the normal is in the two alphas
+#endif
 
 uniform vec2 uRes;
 uniform float uTime, uFrame;
@@ -38,6 +49,7 @@ uniform float uLean;    // it moves as the visitor moves, later
 uniform vec2 uSize[${CELLS}];  // half the width, and the height
 uniform float uWhat[${CELLS}]; // 0 fir, 1 house, 2 dog, 3 door, 4 child, 5 nothing
 uniform sampler3D uNoise;
+uniform int uBounces;
 
 const float L = 7.0;
 float W = 2.5, H = 3.3; // of the room last asked about: cellOf() sets them
@@ -193,9 +205,17 @@ float thing(vec3 p, int c) {
   float place = uMany[c] > 0.5 ? clamp(round(p.z / 0.95), -uMany[c], uMany[c]) : 0.0;
   p.z -= place * 0.95;
   when += place * 0.7;
-  float wide = length(p.xz) - 1.5;
+  // Nothing is worked out in detail from further than it matters
+  float kind = uWhat[c], big = b.x < 0.04 || kind > 3.5 ? 0.0 : kind < 0.5 ? 0.95 * b.x : kind < 1.5 ? 0.85 * b.x : 0.62 * b.x;
+  float up = b.x < 0.04 || kind > 3.5 ? 0.0 : kind < 0.5 ? 2.3 * b.x : kind < 1.5 ? 1.55 * b.x : kind < 2.5 ? 1.15 * b.x : 2.15 * b.x;
+  if (b.y > 0.02) { big = max(big, 0.6); up = max(up, 2.05); }
+  if (b.z > 0.04) { big = max(big, 1.5); up = max(up, 3.6); }
   tip = 9.0;
-  if (wide > 0.4) return wide;
+  if (big == 0.0) return 9.0;
+  big += 0.6 * uLoose;
+  vec2 off = vec2(length(p.xz) - big, p.y - up - 0.5 * uLoose);
+  float wide = max(off.x, off.y) > 0.0 ? length(max(off, 0.0)) : -1.0;
+  if (wide > 0.25) return wide;
   p.xy *= rot(uLoose * 0.2 * sin(when * 0.8 + 1.0));
   p.yz *= rot(uLoose * 0.24 * cos(when * 0.7));
   p.xz *= rot(a.z);
@@ -232,8 +252,9 @@ float furniture(vec3 p, int c) {
   float where = uC[c].z;
   p -= vec3(sign(where) * 1.35, 0.0, (abs(where) - 0.5) * 4.0);
   if (kind > 3.5) { p.y = H - p.y; kind -= 3.0; } // on the ceiling, as if it had always been there
-  float b = length(p.xz) - 1.5;
-  if (b > 0.3) return b;
+  float b = length(p.xz) - (kind < 1.5 ? 0.42 : kind < 2.5 ? 1.2 : 0.68) - uLoose * 0.8;
+  if (uLoose == 0.0) b = max(b, p.y - 1.1);
+  if (b > 0.2) return b;
   float when = uTime * 0.17 + where * 9.0;
   p.y -= uLoose * (0.9 + 0.3 * sin(when));
   p.xy *= rot(uLoose * (0.5 + 0.3 * sin(when * 0.7)));
@@ -378,29 +399,184 @@ float beam(vec3 q, int c) {
 
 vec3 bulbAt(int c) { return vec3(sin(uTime * 0.6 + float(c + uBase)) * 0.09, 2.35, cos(uTime * 0.47) * 0.06); }
 
-vec3 inside(vec3 p, vec3 rd, int c, float mid, vec3 surface) {
-  // Through the ice: what is in there is dark, and the lights are not.
-  float t = 0.02, d = 1.0, glow = 0.0;
-  float wobble = 0.0;
-  for (int i = 0; i < 30; i++) {
-    vec3 q = p + rd * t;
-    d = thing(vec3(q.x - bend(q.z), q.y, q.z - mid), c);
-    glow += exp(-tip * 48.0) * 0.3 + exp(-tip * 11.0) * 0.018;
-    if (d < 0.004 || t > 2.2 || q.y < 0.0) break;
-    t += max(d * 0.8, 0.02);
-  }
-  float hit = d < 0.008 ? 1.0 : 0.0;
-  float depth = min(t, 1.9);
-  vec4 n = tex((p + rd * 0.3) * 0.45);
-  vec4 cracks = tex((p + rd * 0.12) * 0.9);
-  float crack = smoothstep(0.035, 0.0, abs(cracks.x - 0.5)) * smoothstep(0.4, 0.7, n.y);
-  vec3 body = surface * (0.35 + 0.75 * n.x) * exp(-depth * vec3(0.75, 0.42, 0.34));
-  vec3 col = mix(body + surface * 0.08, vec3(0.006, 0.008, 0.009), hit * exp(-depth * 0.75));
-  col += surface * crack * 0.13;
-  return col + glow * uB[c].w * smoothstep(0.1, 0.6, uB[c].x) * vec3(1.0, 0.46, 0.13) * 0.9;
+// Light. Every path is a real one: it leaves a surface at random, meets another, and at each of them
+// asks one lamp, chosen by how much it could give, whether it can be seen from there.
+uint dice;
+float rnd() {
+  dice = dice * 747796405u + 2891336453u;
+  uint w = ((dice >> ((dice >> 28u) + 4u)) ^ dice) * 277803737u;
+  return float(((w >> 22u) ^ w) >> 8u) / 16777216.0;
+}
+vec3 ball() {
+  float z = rnd() * 2.0 - 1.0, a = rnd() * 6.2832;
+  return vec3(sqrt(max(1.0 - z * z, 0.0)) * vec2(cos(a), sin(a)), z);
+}
+float lum(vec3 c) { return dot(c, vec3(0.3, 0.55, 0.15)); }
+const float SKY = 0.75;  // of the sky in the window
+const float SUN = 15.0; // of what comes straight through it
+
+float rough(vec3 p, bool ice) {
+  p.x -= bend(p.z);
+  int c = cellOf(p.z);
+  float lz = p.z - (float(c + uBase) + 0.5) * L;
+  vec3 q = vec3(p.x, p.y, lz);
+  float d = min(min(shell(p, c, lz), furniture(q, c)), thing(q, c));
+  if (ice) d = min(d, iceBlock(q, c));
+  return min(d, max(L * 0.5 - abs(lz), 0.0) + 0.12);
 }
 
-vec3 shade(vec3 p, vec3 rd, float t, bool full) {
+float trace(vec3 ro, vec3 rd, bool ice) {
+  float t = 0.0;
+  for (int i = 0; i < 36; i++) {
+    float d = rough(ro + rd * t, ice);
+    if (d < 0.004 + 0.006 * t) break;
+    t += d;
+    if (t > 20.0) break;
+  }
+  return t;
+}
+
+// Within one room. Ice lets some of it by.
+float visible(vec3 q, vec3 l, float far, int c, bool sun) {
+  float t = 0.03, k = 1.0;
+  bool ice = uA[c].w >= 0.04, walls = uOther[c] > 0.02 || abs(q.z) > L * 0.5 - 0.3;
+  for (int i = 0; i < 22; i++) {
+    vec3 p = q + l * t;
+    if (t > far || (sun && abs(p.x) > W - 0.04)) break;
+    float d = min(thing(p, c), furniture(p, c));
+    if (walls) d = min(d, shell(p, c, p.z));
+    if (d < 0.003 + 0.003 * t) return 0.0;
+    if (ice) {
+      float e = iceBlock(p, c);
+      if (e < 0.004) { ice = false; k = 0.4; } else d = min(d, e);
+    }
+    t += max(d, 0.02);
+  }
+  return k;
+}
+
+vec3 sunlight(vec3 q, vec3 n, int c) {
+  if (uC[c].x == 0.0) return vec3(0);
+  vec3 l = normalize(sunDir(c) + ball() * 0.025);
+  float b = beam(q, c) * max(dot(n, l), 0.0);
+  return b > 0.004 ? uSky * SUN * b * visible(q + n * 0.02, l, 9.0, c, true) : vec3(0);
+}
+
+float lampOf(int c) { return uB[c].w * smoothstep(0.1, 0.6, uB[c].x); }
+
+vec3 direct(vec3 q, vec3 n, int c) {
+  vec3 pick = vec3(0), way = vec3(0);
+  float total = 0.0, far = 0.0, s = uC[c].x;
+  if (s != 0.0) {
+    float a = rnd() * 6.2832, o = sqrt(rnd()) * (WR - 0.03);
+    vec2 h = vec2(cos(a), sin(a)) * o;
+    vec3 e = vec3(W * s, WY + h.y, h.x) - q;
+    float r2 = dot(e, e), d = sqrt(r2);
+    e /= d;
+    float g = max(dot(n, e), 0.0) * max(e.x * s, 0.0) * WR * WR / max(r2, 0.05);
+    vec3 v = uSky * SKY * g * smoothstep(0.2, 0.75, abs(h.x + uPass) + 0.25 * h.y);
+    float w = lum(v);
+    if (w > 0.0) { total += w; pick = v / w; way = e; far = d - 0.03; }
+  }
+  if (uC[c].w > 0.01) {
+    vec3 e = bulbAt(c) + ball() * 0.05 - q;
+    float r2 = dot(e, e), d = sqrt(r2);
+    e /= d;
+    vec3 v = vec3(1.0, 0.44, 0.14) * uC[c].w * 1.0 * max(dot(n, e), 0.0) / max(r2, 0.03);
+    float w = lum(v);
+    total += w;
+    if (w > 0.0 && rnd() * total < w) { pick = v / w; way = e; far = d - 0.06; }
+  }
+  float what = uWhat[c], lamp = lampOf(c);
+  if (lamp > 0.01 && (what < 1.5 || what == 3.0)) {
+    // One of the small ones
+    vec3 at;
+    float g = uB[c].x;
+    if (what < 0.5) {
+      float y = 0.35 + 1.6 * rnd(), a = rnd() * 6.2832;
+      at = vec3(vec2(cos(a), sin(a)) * 0.82 * (1.0 - y / 2.34) * g, y * g).xzy;
+    } else if (what < 1.5) at = vec3(sign(rnd() - 0.5) * 0.22, 0.42, sign(rnd() - 0.5) * 0.4) * g * 1.25;
+    else at = vec3(0.36, 0.05 + 1.9 * rnd(), sign(rnd() - 0.5) * 0.06) * g;
+    at.xz = rot(uA[c].z) * at.xz;
+    at.z += (floor(rnd() * (2.0 * uMany[c] + 1.0)) - uMany[c]) * 0.95;
+    vec3 e = at + vec3(uA[c].x, 0.0, uA[c].y) - q;
+    float r2 = dot(e, e), d = sqrt(r2);
+    e /= d;
+    vec3 v = vec3(1.0, 0.42, 0.12) * lamp * 0.42 * max(dot(n, e), 0.0) / max(r2, 0.06);
+    float w = lum(v);
+    total += w;
+    if (w > 0.0 && rnd() * total < w) { pick = v / w; way = e; far = d - 0.07; }
+  }
+  if (total < 1e-5) return vec3(0);
+  return pick * total * visible(q + n * 0.02, way, far, c, false);
+}
+
+vec3 paint(vec3 q, vec3 p, int c) {
+  float dT = thing(q, c), dF = furniture(q, c), dI = iceBlock(q, c), dR = shell(q, c, q.z);
+  float m = min(dR, min(dT, min(dF, dI)));
+  if (dI == m) return vec3(0.42, 0.52, 0.57);
+  if (dT == m) return uWhat[c] == 1.0 || uWhat[c] == 3.0 ? vec3(0.18, 0.15, 0.12) : mix(vec3(0.035, 0.04, 0.032), vec3(0.1), uB[c].y);
+  if (dF == m) return uC[c].y == 2.0 && q.y > 0.4 && q.y < 0.7 ? vec3(0.34, 0.33, 0.29) : vec3(0.12, 0.09, 0.07);
+  vec3 alb = mix(vec3(0.4, 0.385, 0.33), vec3(0.1, 0.105, 0.09), smoothstep(0.35, 0.7, tex(p * 0.31).x + 0.35 * exp(-q.y * 1.2)));
+  if (q.y < 0.05) alb *= 0.5;
+  alb = mix(alb, vec3(0.085, 0.07, 0.062), uOther[c] * 0.85);
+  return mix(alb, vec3(0.5, 0.58, 0.62), frost(p) * 0.85);
+}
+
+vec3 fogged(vec3 col, vec3 rd, float t);
+
+// What comes from there. home: the room whose window was asked already, or -1.
+vec3 follow(vec3 p, vec3 rd, int home, int bounces, bool ice) {
+  vec3 got = vec3(0), left = vec3(1);
+  for (int b = 0; b < bounces; b++) {
+    float t = trace(p, rd, ice);
+    ice = true;
+    if (b == 0 && t < 0.012) return got; // it began inside something
+    vec3 air = fogged(vec3(0), rd, t);
+    if (t >= 20.0) return got + left * uFar;
+    if (p.y < uWater) left *= exp(-t * vec3(0.42, 0.2, 0.21));
+    got += left * air;
+    left *= exp(-t * t * 0.0036);
+    p += rd * t;
+    int c = cellOf(p.z);
+    vec3 q = vec3(p.x - bend(p.z), p.y, p.z - (float(c + uBase) + 0.5) * L);
+    if (uC[c].x != 0.0 && q.x * uC[c].x > W + 0.2 && length(vec2(q.z, q.y - WY)) < WR - 0.02)
+      return got + (c == home ? vec3(0) : left * uSky * (home < 0 ? 0.8 : SKY));
+    left *= paint(q, p, c);
+    if (b > 0) { float go = clamp(lum(left) * 5.0, 0.15, 1.0); if (rnd() > go) return got; left /= go; }
+    vec2 k = vec2(0.01 + 0.004 * t, 0);
+    float d0 = rough(p, true);
+    vec3 n = normalize(vec3(0, 1e-6, 0) + vec3(rough(p + k.xyy, true), rough(p + k.yxy, true), rough(p + k.yyx, true)) - d0);
+    if (dot(n, rd) > 0.0) n = -n;
+    cellOf(p.z);
+    got += left * (direct(q, n, c) + sunlight(q, n, c));
+    home = c;
+    p += n * 0.03;
+    rd = normalize(n + ball() * 0.998);
+  }
+  return got;
+}
+
+// Into the ice: how dark what is in there makes it, and how far the ray went. glow: the lights are not dark.
+vec2 inside(vec3 p, vec3 rd, int c, float mid, out float glow) {
+  float t = 0.02, d = 1.0;
+  glow = 0.0;
+  for (int i = 0; i < 34; i++) {
+    vec3 q = p + rd * t;
+    q = vec3(q.x - bend(q.z), q.y, q.z - mid);
+    d = thing(q, c);
+    glow += exp(-tip * 48.0) * 0.3 + exp(-tip * 11.0) * 0.018;
+    if (d < 0.004 || t > 2.6 || q.y < 0.0) break;
+    float e = iceBlock(q, c);
+    if (t > 0.15 && e > 0.02) break;
+    t += max(min(d, max(-e, 0.05)) * 0.9, 0.025);
+  }
+  return vec2(d < 0.008 ? 1.0 : 0.0, t);
+}
+
+// Returns the light; skin: what the surface makes of it; own: what does not depend on it
+vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out vec3 n) {
+  skin = own = vec3(0); n = -rd;
   int c = cellOf(p.z);
   float mid = (float(c + uBase) + 0.5) * L;
   vec3 q = vec3(p.x - bend(p.z), p.y, p.z - mid);
@@ -435,10 +611,15 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
     see = mix(see, 0.08 + 0.12 * tex(vec3(o.x * 0.3, o.y * 1.6 - uTime * 0.02, uTime * 0.03)).x + 0.3 * smoothstep(0.03, 0.0, abs(o.y - level)), sea);
     float dirt = tex(vec3(h * 0.6, 0.2)).y * 0.6 + 0.4 * smoothstep(WR, WR * 0.4, length(h));
     float pass = smoothstep(0.2, 0.75, abs(h.x + uPass) + 0.25 * h.y);
-    return uSky * bars * see * (0.45 + 0.75 * dirt) * (0.12 + 0.88 * pass) * 0.95;
+    own = uSky * bars * see * (0.45 + 0.75 * dirt) * (0.12 + 0.88 * pass) * 0.95;
+    return vec3(0);
   }
 
-  vec3 n = normal(p, 0.004 + 0.002 * t);
+#ifdef LIGHT
+  n = known;
+#else
+  n = normal(p, 0.004 + 0.002 * t);
+#endif
   cellOf(p.z);
   hair = 1.0;
   float dT = thing(q, c);
@@ -469,10 +650,14 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
     alb *= 0.45 + 0.9 * n2.z;
     if (n.y > 0.7) { alb *= 0.45; gloss = 0.5; }
     vec4 fine = tex(SKEW * p * 4.3) * 0.6 + tex(SKEW * p.zxy * 2.1) * 0.4;
+#ifndef LIGHT
     n = normalize(n + (fine.xyz - 0.5) * 0.34);
+#endif
     vec4 grit = tex(SKEW * p * 15.0);
     float close = 1.0 - smoothstep(0.8, 4.0, t);
+#ifndef LIGHT
     n = normalize(n + (grit.xyz - 0.5) * 0.3 * close);
+#endif
     alb *= (0.6 + 0.8 * fine.w) * (1.0 + (grit.w - 0.5) * 0.9 * close);
     gloss *= smoothstep(0.35, 0.6, n1.w + 0.3 * (fine.x - 0.5)) * 1.6;
     alb = mix(alb, vec3(0.085, 0.07, 0.062) * (0.4 + 1.2 * fine.w), uOther[c] * 0.85);
@@ -486,96 +671,73 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
     gloss = mix(gloss, 0.95, g.y);
   }
 
-  float ao = 1.0;
-  if (full) {
-    ao = clamp(map(p + n * 0.1) / 0.1, 0.0, 1.0) * 0.1 + clamp(map(p + n * 0.24) / 0.24, 0.0, 1.0) * 0.25 + clamp(map(p + n * 0.6) / 0.6, 0.0, 1.0) * 0.65;
-    cellOf(p.z);
-    if (wall) {
-      // How far the second nearest side of the room is: near zero in a corner
-      vec4 m = vec4(W - abs(q.x), q.y, H - q.y, L * 0.5 - 0.16 - abs(q.z));
-      vec2 lo = min(m.xz, m.yw), hi = max(m.xz, m.yw);
-      float second = min(max(lo.x, lo.y), min(hi.x, hi.y));
-      ao *= mix(0.05, 1.0, smoothstep(-0.02, 0.4, second + uOther[c] * 1.5)) * mix(0.35, 1.0, smoothstep(0.0, 0.32, min(dF, min(dT, dI))));
-    }
-    ao = 0.15 + 0.85 * ao;
-  }
-
-  vec3 lit = vec3(0);
-  vec3 v = -rd;
-  if (s != 0.0) {
-    vec3 l = sunDir(c);
-    float b = beam(q, c) * max(dot(n, l), 0.0);
-    if (b > 0.01 && full) {
-      float k = 1.0, st = 0.06;
-      for (int i = 0; i < 14; i++) {
-        vec3 sp = q + l * st + n * 0.02;
-        if (abs(sp.x) > W - 0.05 || abs(sp.z) > L * 0.5) break;
-        float d = min(min(thing(sp, c), iceBlock(sp, c) + 0.12), furniture(sp, c));
-        k = min(k, 9.0 * d / st);
-        if (k < 0.02) break;
-        st += clamp(d, 0.05, 0.5);
-      }
-      b *= clamp(k, 0.0, 1.0);
-    }
-    lit += uSky * b * 8.0;
-    // Where the light lands, it is a lamp of its own: one bounce, with its own shadows
-    float down = min(WY / l.y, 2.0 * W / abs(l.x));
-    vec3 patch_ = vec3(W * s, WY, 0) - l * down + vec3(s * 0.05, 0.05, 0);
-    vec3 pe = patch_ - q; float p2 = dot(pe, pe), pd = sqrt(p2); pe /= max(pd, 0.01);
-    float from = patch_.y > 0.3 ? max(-pe.x * -s, 0.0) : max(-pe.y, 0.0);
-    float bounce = max(dot(n, pe) * 0.85 + 0.15, 0.0) * (0.12 + 0.88 * from) / (0.55 + p2);
-    if (full && bounce > 0.004) {
-      float k = 1.0, st = 0.06 + 0.3 * fract(sin(dot(gl_FragCoord.xy + fract(uFrame * 0.7549) * 47.0, vec2(39.35, 11.14))) * 24634.63);
-      for (int i = 0; i < 9; i++) {
-        if (st > pd - 0.25) break;
-        vec3 sp = q + pe * st + n * 0.03;
-        float d = min(min(thing(sp, c), iceBlock(sp, c) + 0.05), furniture(sp, c));
-        k = min(k, 2.5 * d / min(st, pd - st + 0.2));
-        if (k < 0.03) break;
-        st += clamp(d, 0.1, 0.6);
-      }
-      bounce *= clamp(k, 0.0, 1.0);
-    }
-    lit += uSky * 1.5 * bounce;
-    // The glow of the opening
-    vec3 e = vec3(W * s, WY, 0) - q; float r2 = dot(e, e); e /= sqrt(r2);
-    lit += uSky * 1.0 * max(dot(n, e) * 0.9 + 0.1, 0.0) * pow(max(e.x * s, 0.0), 1.5) / (0.7 + r2);
-    lit += uSky * gloss * 0.7 * pow(max(dot(reflect(rd, n), e), 0.0), 24.0) / (0.4 + r2 * 0.3);
-  }
-  float bulb = uC[c].w;
-  if (bulb > 0.01) {
-    vec3 e = bulbAt(c) - q; float r2 = dot(e, e); e /= sqrt(r2);
-    lit += vec3(1.0, 0.44, 0.14) * bulb * 0.8 * (max(dot(n, e), 0.0) * 1.1 + gloss * pow(max(dot(reflect(rd, n), e), 0.0), 30.0)) / (0.12 + r2 * (0.7 + 0.25 * r2));
-  }
-  // Light from the far end of the row, and a little from nowhere
-  lit += uFar * 0.16 * max(n.z * -0.6 + 0.4, 0.0) + uNear * 0.02;
-  if (uB[c].w > 0.01) {
-    vec3 e = vec3(uA[c].x, 1.0, uA[c].y) - q;
-    lit += vec3(1.0, 0.42, 0.12) * lamp * 0.14 / (0.35 + dot(e, e));
-  }
-
-  vec3 col = alb * lit * ao;
-  float fres = pow(1.0 - max(dot(n, v), 0.0), 4.0);
-  col += lit * gloss * fres * 0.16 * ao;
-
-  if (!block && !wall) col += lit * fres * 0.05;
-
+  float fres = pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
+  float shine = (0.04 + 0.96 * fres) * gloss;
+  vec3 from = p + n * 0.03, way, k = vec3(1), lit = vec3(0);
+  vec3 about = n; // the side it is lit from
+  bool ice = true, skinlit = true;
+  int home = c;
+  float u = rnd();
   if (block) {
     vec3 r = refract(rd, normalize(n + (n2.xyz - 0.5) * 0.12), 0.78);
     if (dot(r, r) < 0.1) r = rd;
-    vec3 through = uSky * 0.14 + uFar * 0.14 + uNear * 0.3 + lit * 0.12;
-    vec3 deep = full ? inside(p, r, c, mid, through) : through * 0.6;
-    col = mix(deep, col * 0.8, 0.16 + 0.68 * fres);
-  } else if (dT < 0.012 + 0.002 * t) {
-    col += exp(-lights * 95.0) * lamp * vec3(1.0, 0.45, 0.13) * 7.0;
+    float glow;
+    vec2 deep = inside(p, r, c, mid, glow);
+    vec4 m = tex((p + r * 0.3) * 0.45), cracks = tex((p + r * 0.12) * 0.9);
+    float crack = smoothstep(0.035, 0.0, abs(cracks.x - 0.5)) * smoothstep(0.4, 0.7, m.y);
+    float seen = 1.0 - deep.x * exp(-deep.y * 0.75) * 0.93;
+    alb *= (0.3 + 0.6 * m.x + 0.35 * crack) * 0.75 * seen;
+    own += glow * lampOf(c) * vec3(1.0, 0.46, 0.13) * 0.9;
+    if (u < 0.15) { // off it
+      way = reflect(rd, n); k = vec3(shine / 0.15) / max(alb, 0.03); skinlit = false; home = -1;
+    } else if (u < 0.45) { // through it
+      from = p + r * deep.y; way = rd; ice = false; skinlit = false; home = -1;
+      k = (1.0 - deep.x) * exp(-deep.y * vec3(0.95, 0.5, 0.42)) * (1.0 - fres) / 0.3 / max(alb, 0.03);
+    } else { // and what the cloud in it scatters, from either side
+      k = vec3(1.0 / 0.55);
+      if (rnd() < 0.45) {
+        float w = 0.1;
+        for (int i = 0; i < 8; i++) { float e = iceBlock(q - n * w, c); if (e > 0.01) break; w += max(-e, 0.08); }
+        about = -n; from = p - n * (w + 0.04);
+        k *= exp(-w * vec3(0.8, 0.45, 0.38)) * 1.6;
+      }
+    }
+  } else {
+    float p1 = gloss > 0.3 && full ? clamp(shine * 3.0, 0.1, 0.5) : 0.0;
+    if (u < p1) {
+      way = normalize(reflect(rd, n) + ball() * 0.22 * (1.0 - gloss) + n * 0.02);
+      k = vec3(min(shine, 1.0) / p1) / max(alb, 0.02); skinlit = false; home = -1;
+    } else k = vec3(1.0 / (1.0 - p1));
+    if (dT < 0.012 + 0.002 * t) own += exp(-lights * 95.0) * lamp * vec3(1.0, 0.45, 0.13) * 7.0;
   }
+  // In a reflection there is no second pass to do it
+#ifndef LIGHT
+  if (full) skinlit = false; else
+#endif
+  if (skinlit) {
+    way = normalize(about + ball() * 0.998);
+    cellOf(p.z);
+    lit = direct(vec3(from.x - bend(from.z), from.y, from.z - mid), about, c);
+  }
+#ifdef LIGHT
+  lit += follow(from, way, home, uBounces, ice);
+#else
+  if (!full) lit += follow(from, way, home, 1, ice);
+#endif
+  lit = min(lit * k, vec3(full ? 10.0 : 1.5));
+  cellOf(p.z);
+  skin = alb;
+#ifndef LIGHT
+  own += alb * sunlight(q, n, c) * (block ? 0.6 : 1.0);
+#endif
 
   // Under the water line: light moving on things
   if (q.y < uWater) {
     float a = tex(vec3(q.xz * 0.6 + uTime * 0.02, uTime * 0.03)).x, b = tex(vec3(q.zx * 0.7 - uTime * 0.016, 0.4 + uTime * 0.021)).y;
-    col *= 0.8 + 1.1 * pow(smoothstep(0.09, 0.0, abs(a - b)), 3.0);
+    float ripple = 0.8 + 1.1 * pow(smoothstep(0.09, 0.0, abs(a - b)), 3.0);
+    skin *= ripple; own *= ripple;
   }
-  return col;
+  return lit;
 }
 
 vec3 fogged(vec3 col, vec3 rd, float t) {
@@ -584,7 +746,32 @@ vec3 fogged(vec3 col, vec3 rd, float t) {
   return mix(col, f, 1.0 - exp(-t * t * 0.0036));
 }
 
+vec2 folded(vec3 n) {
+  n /= abs(n.x) + abs(n.y) + abs(n.z);
+  return n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x < 0.0 ? -1.0 : 1.0, n.y < 0.0 ? -1.0 : 1.0);
+}
+
+#ifdef LIGHT
 void main() {
+  ivec2 at = min(ivec2(gl_FragCoord.xy) * ivec2(3, 2) + uPart, ivec2(uRes) - 1);
+  dice = uint(at.x) * 1973u + uint(at.y) * 9277u * 4096u + uint(uFrame) * 26699u + 1u;
+  rnd(); dice ^= dice >> 15u; rnd();
+  float t = texelFetch(uDeep, at, 0).a * 32.0;
+  oLight = vec4(0, 0, 0, 1);
+  if (t > 20.4) return;
+  known = vec3(texelFetch(uSkin, at, 0).a, texelFetch(uOwn, at, 0).a, 0);
+  known.z = 1.0 - abs(known.x) - abs(known.y);
+  known.xy -= vec2(known.x < 0.0 ? -1.0 : 1.0, known.y < 0.0 ? -1.0 : 1.0) * max(-known.z, 0.0);
+  known = normalize(known);
+  vec2 jitter = vec2(hash(uFrame), hash(uFrame + 7.0)) - 0.5;
+  vec3 rd = uLook * normalize(vec3((vec2(at) + 0.5 + jitter - 0.5 * uRes) / uRes.y, uZoom)), a, b, n;
+  vec3 light = shade(uCam + rd * t, rd, t, true, a, b, n);
+  if (!any(isnan(light)) && !any(isinf(light))) oLight.rgb = max(light, 0.0);
+}
+#else
+void main() {
+  dice = uint(gl_FragCoord.x) * 1973u + uint(gl_FragCoord.y) * 9277u * 4096u + uint(uFrame) * 26699u + 1u;
+  rnd(); dice ^= dice >> 15u; rnd();
   float seed = fract(sin(dot(gl_FragCoord.xy + fract(uFrame * 0.618) * 61.0, vec2(12.9898, 78.233))) * 43758.5453);
   vec2 jitter = vec2(hash(uFrame), hash(uFrame + 7.0)) - 0.5;
   vec2 uv = (gl_FragCoord.xy + jitter - 0.5 * uRes) / uRes.y;
@@ -596,7 +783,8 @@ void main() {
   float tw = (uWater - ro.y) / rd.y;
   bool surface = tw > 0.0 && tw < t && uWater > 0.005;
 
-  vec3 col = t < 20.5 ? shade(ro + rd * t, rd, t, true) : uFar;
+  vec3 skin = vec3(0), col = uFar, n = -rd;
+  if (t < 20.5) shade(ro + rd * t, rd, t, true, skin, col, n);
   float above = 0.35 + 0.9 * smoothstep(-0.5, 0.7, rd.y);
   vec3 murk = uSky * vec3(0.012, 0.024, 0.02) + uFar * vec3(0.028, 0.055, 0.047) + uNear * 0.2;
   float reach = t;
@@ -606,28 +794,32 @@ void main() {
     vec2 w = p.xz * 0.5;
     vec3 a = tex(vec3(w + uTime * 0.02, uTime * 0.035)).xyz - 0.5, b = tex(vec3(w * 2.3 - uTime * 0.03, uTime * 0.05)).xyz - 0.5;
     float calm = 0.09 + 0.12 * uThaw;
-    vec3 n = normalize(vec3((a.x + b.x * 0.5) * calm, 1.0, (a.y + b.y * 0.5) * calm));
+    vec3 up = normalize(vec3((a.x + b.x * 0.5) * calm, 1.0, (a.y + b.y * 0.5) * calm));
     if (!under) {
-      col = mix(murk, col, exp(-(t - tw) * vec3(1.9, 1.05, 1.15)));
-      vec3 r = reflect(rd, n);
+      vec3 clear = exp(-(t - tw) * vec3(1.9, 1.05, 1.15));
+      col = mix(murk, col, clear); skin *= clear;
+      vec3 r = reflect(rd, up);
       r.y = abs(r.y);
       float t2 = march(p + vec3(0, 0.01, 0), r, 0.05, 14.0, 40);
-      vec3 back = t2 < 14.0 ? shade(p + r * t2, r, t2, false) : uFar;
+      vec3 back = uFar;
+      if (t2 < 14.0) { vec3 k, e, m; vec3 l = shade(p + r * t2, r, t2, false, k, e, m); back = e + k * l; }
       back = fogged(back, r, t2);
-      float f = 0.04 + 0.96 * pow(1.0 - max(dot(n, -rd), 0.0), 4.0);
-      col = mix(col, back, f);
+      float f = 0.04 + 0.96 * pow(1.0 - max(dot(up, -rd), 0.0), 4.0);
+      col = mix(col, back, f); skin *= 1.0 - f;
       reach = tw;
     } else {
-      col = mix(col, uSky * 0.5 + uFar * 0.4, 0.35 + a.x);
+      col = mix(col, uSky * 0.5 + uFar * 0.4, 0.35 + a.x); skin *= 0.65 - a.x;
     }
   }
   if (under) {
     float d = surface ? tw : t;
+    skin *= vec3(0.5, 0.95, 0.9) * exp(-d * vec3(0.42, 0.2, 0.21));
     col = mix(murk * 1.1 * above + uFar * 0.2 * smoothstep(-0.4, 1.0, rd.z) * vec3(0.4, 0.9, 0.85), col * vec3(0.5, 0.95, 0.9), exp(-d * vec3(0.42, 0.2, 0.21)));
-  } else col = fogged(col, rd, reach);
+  } else { col = fogged(col, rd, reach); skin *= exp(-reach * reach * 0.0036); }
 
   // Air: the light of the windows and the lamps, on dust or on snow
-  vec3 air = vec3(0);
+  vec3 air = vec3(0), mote = vec3(0);
+  float sum = 0.0; int cm = 0;
   float len = min(reach, 16.0), dt = len / 14.0;
   for (int i = 0; i < 14; i++) {
     vec3 p = ro + rd * dt * (float(i) + seed);
@@ -635,9 +827,12 @@ void main() {
     vec3 q = vec3(p.x - bend(p.z), p.y, p.z - (float(c + uBase) + 0.5) * L);
     float n = tex(p * 0.09 + vec3(0, -uTime * 0.006, uTime * 0.004)).x;
     float m = 0.12 + smoothstep(0.35, 0.75, n);
-    air += uSky * beam(q, c) * m * 0.17 * dt * exp(-dt * float(i) * 0.09);
+    float w = beam(q, c) * m * 0.17 * dt * exp(-dt * float(i) * 0.09);
+    sum += w;
+    if (w > 0.0 && rnd() * sum < w) { mote = q; cm = c; }
     if (uC[c].w > 0.01) { vec3 e = q - bulbAt(c); air += vec3(1.0, 0.45, 0.15) * uC[c].w * 0.012 * dt / (0.012 + dot(e, e) * (1.0 + dot(e, e))); }
   }
+  if (sum > 0.002) { W = uSize[cm].x; H = uSize[cm].y; air += uSky * sum * visible(mote, sunDir(cm), 9.0, cm, true); }
   for (int i = 0; i < 4; i++) {
     float d = 0.8 + 0.75 * float(i);
     if (d > reach) break;
@@ -654,7 +849,104 @@ void main() {
   }
   col += air;
 
-  frag = vec4(max(col, 0.0), min(reach, 30.0) / 32.0);
+  vec2 f = folded(n);
+  oLight = vec4(0, 0, 0, min(t, 30.0) / 32.0);
+  oSkin = vec4(skin, f.x);
+  oOwn = vec4(max(col, 0.0), f.y);
+}
+#endif`;
+export const scene = seen(false);
+export const paths = seen(true);
+
+// The light of this moment added to what is known of it: each point keeps its own memory as the eye moves.
+export const gather = `#version 300 es
+precision highp float;
+out vec4 frag;
+uniform sampler2D uNow, uThen, uOld, uDeep; // light; its average, with how many; how far things were, and are
+uniform ivec2 uPart; // which of each six was asked
+uniform vec3 uCam, uCam0;
+uniform mat3 uLook, uLook0;
+uniform float uZoom;
+uniform vec2 uRes;
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  vec4 now = vec4(texelFetch(uNow, min(at / ivec2(3, 2), textureSize(uNow, 0) - 1), 0).rgb, texelFetch(uDeep, at, 0).a);
+  bool mine = all(equal(at % ivec2(3, 2), uPart));
+  vec3 p = uCam + uLook * normalize(vec3((gl_FragCoord.xy - 0.5 * uRes) / uRes.y, uZoom)) * now.a * 32.0 - uCam0;
+  vec3 was = p * uLook0;
+  float far = length(p);
+  vec4 sum = vec4(0); float w = 0.0;
+  if (was.z > 0.01) {
+    vec2 f = was.xy / was.z * uZoom * uRes.y + 0.5 * uRes - 0.5;
+    ivec2 b = ivec2(floor(f)); f -= floor(f);
+    for (int i = 0; i < 4; i++) {
+      ivec2 o = ivec2(i & 1, i >> 1), q = b + o;
+      if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(uRes)))) continue;
+      float d = texelFetch(uOld, q, 0).a * 32.0;
+      if (abs(d - far) > 0.05 * far + 0.02) continue;
+      float k = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
+      sum += texelFetch(uThen, q, 0) * k; w += k;
+    }
+  }
+  float n = mine ? 1.0 : 0.3; vec3 c = now.rgb;
+  if (w > 0.05) {
+    sum /= w; n = sum.a; c = sum.rgb;
+    if (mine) { n = min(n + 1.0, 28.0); c = mix(c, now.rgb, 1.0 / n); }
+  }
+  frag = vec4(c, n);
+}`;
+
+// Neighbours that lie on the same surface share what they know, less so the more each knows.
+export const share = `#version 300 es
+precision highp float;
+out vec4 frag;
+uniform sampler2D uNow, uDeep, uSkin, uOwn;
+uniform mat3 uLook;
+uniform float uZoom, uStep;
+uniform vec2 uRes;
+vec3 normal(ivec2 p) {
+  vec2 f = vec2(texelFetch(uSkin, p, 0).a, texelFetch(uOwn, p, 0).a);
+  vec3 n = vec3(f, 1.0 - abs(f.x) - abs(f.y));
+  float t = max(-n.z, 0.0);
+  n.xy -= vec2(n.x < 0.0 ? -t : t, n.y < 0.0 ? -t : t);
+  return normalize(n);
+}
+vec3 place(ivec2 p) { return uLook * normalize(vec3((vec2(p) + 0.5 - 0.5 * uRes) / uRes.y, uZoom)) * texelFetch(uDeep, p, 0).a * 32.0; }
+float lum(vec3 c) { return dot(c, vec3(0.3, 0.55, 0.15)); }
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  vec4 me = texelFetch(uNow, at, 0);
+  if (uStep < 1.5) { // one lucky path is not a light
+    float most = 0.0;
+    for (int i = 0; i < 9; i++) if (i != 4) most += lum(texelFetch(uNow, clamp(at + (ivec2(i % 3, i / 3) - 1) * 2, ivec2(0), ivec2(uRes) - 1), 0).rgb);
+    float l0 = lum(me.rgb);
+    me.rgb *= min(1.0, (most / 8.0 * 2.0 + 0.002) / max(l0, 1e-4));
+  }
+  vec3 n = normal(at), p = place(at);
+  float l = lum(me.rgb), loose = mix(6.0, 1.1, smoothstep(3.0, 26.0, me.a)), flat_ = 0.012 + 0.006 * length(p);
+  vec3 sum = me.rgb; float w = 1.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    if (x == 0 && y == 0) continue;
+    ivec2 q = at + ivec2(x, y) * int(uStep);
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(uRes)))) continue;
+    vec4 c = texelFetch(uNow, q, 0);
+    float lc = lum(c.rgb);
+    float k = (x == 0 || y == 0 ? 0.6 : 0.36) * min(c.a, 12.0) / min(me.a, 12.0);
+    k *= pow(max(dot(n, normal(q)), 0.0), 20.0) * exp(-abs(dot(n, place(q) - p)) / flat_);
+    k *= exp(-abs(lc - l) / (loose * (0.5 * (l + lc) + 0.004)));
+    sum += c.rgb * k; w += k;
+  }
+  frag = vec4(sum / w, me.a);
+}`;
+
+// Light on skin, and what shines by itself
+export const join = `#version 300 es
+precision highp float;
+out vec4 frag;
+uniform sampler2D uNow, uDeep, uSkin, uOwn;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  frag = vec4(texelFetch(uNow, p, 0).rgb * texelFetch(uSkin, p, 0).rgb + texelFetch(uOwn, p, 0).rgb, texelFetch(uDeep, p, 0).a);
 }`;
 
 // Averages with what was there before: the picture settles where the eye rests.
@@ -714,8 +1006,8 @@ void main() {
   c = mix(g * mix(vec3(0.92, 1.0, 1.06), vec3(1.1, 0.98, 0.78), 0.45), c, uColour);
   vec2 v = (gl_FragCoord.xy / uRes - 0.5) * vec2(1.0, 0.9);
   c *= 1.0 - smoothstep(0.1, 0.62, dot(v, v) * 1.7) * 0.8;
-  c *= 1.9;
-  c = c * c / (c + 0.045); // the dark stays dark
+  c *= 2.2;
+  c = c * c / (c + 0.13); // the dark stays dark
   c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
   c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
   float n = hash(gl_FragCoord.xy + fract(uTime) * 311.0) + hash(gl_FragCoord.xy * 1.3 - fract(uTime * 1.7) * 173.0) - 1.0;
