@@ -185,9 +185,13 @@ const start = (gl: WebGL2RenderingContext): void => {
     };
     const here = Math.floor(eye.z / L);
     let looked: number | null = null;
+    let rapt = false; // near enough to it to stay
     for (const id of [here, here + Math.sign(gaze[2])]) {
       const { angle, far } = toThing(world.room(id));
-      if (looked === null && angle < Math.atan(0.75 / far) + 0.03 && (id === here || angle < 0.12)) looked = id;
+      if (looked === null && angle < Math.atan(0.75 / far) + 0.03 && (id === here || angle < 0.12)) {
+        looked = id;
+        rapt = far < 2.7;
+      }
     }
 
     // Eyes
@@ -254,7 +258,7 @@ const start = (gl: WebGL2RenderingContext): void => {
 
     // Walking is looking ahead.
     const ahead = Math.cos(eye.yaw + tangent);
-    let pace = 0.4 * Math.sign(ahead) * clamp((Math.abs(gaze[2]) - 0.8) / 0.18) * (looked !== null ? 0.35 : 1);
+    let pace = 0.4 * Math.sign(ahead) * clamp((Math.abs(gaze[2]) - 0.8) / 0.18) * (rapt ? 0 : looked !== null ? 0.5 : 1);
     if (held.has('ArrowUp') || held.has('KeyW')) pace = 0.75 * Math.sign(ahead);
     if (held.has('ArrowDown') || held.has('KeyS')) pace = -0.6 * Math.sign(ahead);
     pace = (pace + eye.push * Math.sign(ahead)) * (shut ? 0 : 1) * (1 - 0.45 * clamp(world.water));

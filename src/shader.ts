@@ -62,9 +62,9 @@ float fir(vec3 p, float g) {
   if (g < 0.03) return 9.0;
   float d = rod(p, vec3(0), vec3(0, top, 0), 0.03 * g);
   float gap = 0.2 * g;
-  float row = clamp(round((p.y + 0.06) / gap), 1.0, 10.0);
+  float row = clamp(round((p.y + 0.06) / gap), 2.0, 10.0);
   for (float k = -1.0; k <= 1.0; k++) {
-    float r = clamp(row + k, 1.0, 10.0);
+    float r = clamp(row + k, 2.0, 10.0);
     float y = r * gap;
     float reach = (1.0 - y / (top * 1.04)) * 0.95 * g;
     float turn = hash(r) * 6.28;
@@ -93,9 +93,9 @@ float figure(vec3 p, float g, float wrong) {
   d = smin(d, rod(q, vec3(0, 1.38, 0), vec3(0.19, 1.33, 0), 0.062), 0.1);
   d = smin(d, rod(q, vec3(0.225, 1.31, 0), vec3(0.25 + wrong * 0.12, 0.98 - wrong * 0.2, 0.02), 0.042), 0.05);
   d = smin(d, rod(q, vec3(0.25 + wrong * 0.12, 0.98 - wrong * 0.2, 0.02), vec3(0.235 + wrong * 0.05, 0.64 - wrong * 0.5, 0.07), 0.03), 0.03);
-  d = smin(d, rod(p, vec3(0, 1.38, 0), vec3(0.01, 1.52, 0.03), 0.048), 0.05);
-  d = smin(d, length((p - vec3(0.015, 1.61 + wrong * 0.1, 0.06)) * vec3(1.12, 0.86, 0.95)) - 0.088, 0.04);
-  return d * 0.8 + (1.0 - g) * 0.28;
+  d = smin(d, rod(p, vec3(0, 1.38, 0), vec3(0.01, 1.47, 0.03), 0.062), 0.09);
+  d = smin(d, length((p - vec3(0.015, 1.545 + wrong * 0.05, 0.05)) * vec3(1.05, 0.84, 0.9)) - 0.108, 0.07);
+  return d * 0.8 + (1.0 - g) * (1.0 - g) * 0.3;
 }
 
 // It starts from where the shoulders would be.
@@ -108,7 +108,7 @@ float branching(vec3 p, float g) {
     d = min(d, rod(p, vec3(0), vec3(0, len, 0), 0.036) / s);
     p.y -= len;
     p.xz = abs(p.xz);
-    p.xy *= rot(-0.52 - 0.05 * sin(uTime * 0.2 + float(i)));
+    p.xy *= rot(0.5 + 0.05 * sin(uTime * 0.2 + float(i)));
     p.xz *= rot(0.9);
     p *= 1.32; s *= 1.32;
   }
@@ -184,7 +184,8 @@ vec2 grown(vec3 p) {
     float k = abs(w) * exp(-dot(e, e) / (0.15 + 1.6 * abs(w)));
     if (w > 0.0) g.x += k; else g.y += k;
   }
-  return min(g, 1.0);
+  vec4 n = tex(p * 0.37);
+  return min(g * (0.25 + 1.5 * smoothstep(0.3, 0.7, n.zw)), 1.0);
 }
 float veins(vec3 p) {
   vec4 n = tex(p * 0.16), m = tex(p * 0.41 + 0.3);
@@ -216,7 +217,7 @@ float map(vec3 p) {
   int c = cellOf(p.z);
   float lz = p.z - (float(c + uBase) + 0.5) * L;
   float d = shell(p, c, lz);
-  if (d < 0.35) {
+  if (d < 0.35 && abs(p.x) < W) {
     vec4 n = tex(p * 0.27);
     d -= frost(p) * (0.05 + 0.2 * n.z);
     d += (n.w - 0.5) * 0.03;
@@ -297,7 +298,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
   float s = uC[c].x;
 
   // The window itself
-  if (s != 0.0 && q.x * s > W + 0.27) {
+  if (s != 0.0 && q.x * s > W + 0.2 && length(vec2(q.z, q.y - WY)) < WR - 0.02) {
     vec2 h = vec2(q.z, q.y - WY);
     float bars = smoothstep(0.02, 0.035, min(abs(h.x), abs(h.y)));
     float n = tex(vec3(h * 0.25 + vec2(uTime * 0.012, uTime * 0.02), uTime * 0.008)).x;
@@ -339,7 +340,8 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
 
   float ao = 1.0;
   if (full) {
-    ao = clamp(map(p + n * 0.12) / 0.12, 0.0, 1.0) * 0.5 + clamp(map(p + n * 0.45) / 0.45, 0.0, 1.0) * 0.5;
+    ao = clamp(map(p + n * 0.1) / 0.1, 0.0, 1.0) * 0.25 + clamp(map(p + n * 0.24) / 0.24, 0.0, 1.0) * 0.35 + clamp(map(p + n * 0.6) / 0.6, 0.0, 1.0) * 0.4;
+    ao = ao * ao * (3.0 - 2.0 * ao);
     ao = 0.15 + 0.85 * ao;
   }
 
