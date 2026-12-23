@@ -424,8 +424,20 @@ export class World {
       if (inWay.side < 2) z = clamp(z, inWay.off - a, inWay.off + a);
       else x = clamp(x, inWay.off - a, inWay.off + a);
     } else {
+      // Pushing at the wall next to a door, one finds the door
+      const [px, pz] = [x, z];
       x = clamp(x, -sx, sx);
       z = clamp(z, -sz, sz);
+      for (const d of room.doors) {
+        if (d.side === 4 || d.shut || d.flat || !d.to) continue;
+        const g = d.side % 2 === 0 ? 1 : -1;
+        const pushed = d.side < 2 ? (px - x) * g : (pz - z) * g;
+        const off = d.off - (d.side < 2 ? z : x);
+        if (pushed <= 1e-5 || Math.abs(off) > d.half + 0.75) continue;
+        const slide = Math.sign(off) * Math.min(Math.abs(off), pushed * 0.7);
+        if (d.side < 2) z = clamp(z + slide, -sz, sz);
+        else x = clamp(x + slide, -sx, sx);
+      }
     }
     for (const d of room.doors) {
       if (d.shut || d.flat || !d.to) continue;
