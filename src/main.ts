@@ -42,7 +42,7 @@ const start = (gl: WebGL2RenderingContext): void => {
   if (import.meta.env.DEV) Object.assign(window, { place: { mind, world, eye: () => eye } });
 
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.35 : 1;
-  const eye = { x: 0, y: 1.6, z: 0.3, yaw: 0, pitch: -0.02, turn: 0, push: 0 };
+  const eye = { x: 0, y: 1.6, z: 0.3, yaw: 0, pitch: -0.02, turn: innerWidth < innerHeight ? 0.42 : 0, push: 0 };
   // Where the pointer is, from -1 to 1
   const point = { x: 0, y: 0, down: false, touch: false, moved: 0, since: 0 };
   const held = new Set<string>();
@@ -69,7 +69,7 @@ const start = (gl: WebGL2RenderingContext): void => {
       const [x, y] = [point.x, point.y];
       aim(e);
       point.moved += Math.hypot(point.x - x, point.y - y);
-      eye.turn -= (point.x - x) * 0.9;
+      eye.turn += (point.x - x) * 0.9; // the room is dragged, not the head
       eye.pitch = clamp(eye.pitch - (point.y - y) * 0.7, -0.9, 0.8);
     } else {
       point.touch = false;
@@ -155,7 +155,7 @@ const start = (gl: WebGL2RenderingContext): void => {
     const edge = (v: number): number => Math.sign(v) * Math.max(0, Math.abs(v) - 0.5) ** 1.5;
     if (mouse) eye.turn -= edge(point.x) * dt * 2.1 * calm;
     // Left alone in front of a wall, one is slowly turned back towards the doors.
-    if (mouse && steady > 9 && wasOn === null) eye.turn += (Math.round(eye.turn / Math.PI) * Math.PI - eye.turn) * dt * 0.06;
+    if (!point.down && steady > 9 && wasOn === null) eye.turn += (Math.round(eye.turn / Math.PI) * Math.PI - eye.turn) * dt * 0.06;
     if (held.has('ArrowLeft') || held.has('KeyA')) eye.turn += dt * 0.8;
     if (held.has('ArrowRight') || held.has('KeyD')) eye.turn -= dt * 0.8;
     const ease = 1 - Math.exp(-dt * 2.6);

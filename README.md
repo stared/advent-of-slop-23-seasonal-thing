@@ -19,7 +19,8 @@ in a Bathtub. Their trailers were watched for pacing, light and colour; nothing 
 ## How it was made
 
 Claude Opus 5.6 in Claude Code, in about an hour, from a short brief. Other agents, with no part in the making,
-reviewed screenshots between rounds. Tokens used: TOKENS.
+reviewed screenshots between rounds. Tokens used, reviewers
+included: about 139 thousand written, 594 thousand read, and 7.1 million read again from cache.
 
 ## Running it
 
