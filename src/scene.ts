@@ -324,7 +324,7 @@ float furniture(vec3 p) {
   if (kind < 0.5) return 9.0;
   float l = peep ? 0.0 : uLoose, times = fract(kind + 0.02) * 10.0; // how often one has come back to it
   kind = floor(kind + 0.02);
-  p -= vec3(FURN.y, 0.0, FURN.z);
+  p -= vec3(FURN.y, MORE.w, FURN.z); // in snow it stands on the snow
   if (kind > 3.5 && kind < 6.5) { p.y = H - p.y; kind -= 3.0; } // on the ceiling, as if it had always been there
   vec2 size = kind < 1.5 ? vec2(0.42, 1.1) : kind < 2.5 ? vec2(1.2, 1.1) : kind < 3.5 ? vec2(0.68, 1.0) : kind < 7.5 ? vec2(2.6, 1.1) : kind < 8.5 ? vec2(0.85, 2.2) : kind < 9.5 ? vec2(0.6, 1.2) : vec2(2.1, 1.1);
   vec2 off = vec2(length(p.xz) - size.x - l * 0.8, p.y - size.y - l * 1.7);
@@ -1075,7 +1075,7 @@ vec3 outdoors(vec3 q, vec3 rd) {
 }
 
 // Returns the light; skin: what the surface makes of it; own: what does not depend on it
-bool pane = false; // it is the window of the small house
+bool pane = false, amber = false; // it is the window of the small house, or what is lit by it
 vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out vec3 n) {
   skin = own = vec3(0); n = -rd;
   vec3 q = vec3(p.x, p.y - BASE, p.z);
@@ -1092,7 +1092,8 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
   float lamp = lampOf();
   float lights = tip, own_ = me;
   pane = !peep && THING.w == 1.0 && lights < 0.004 && dT < 0.02 && MANY < 0.5 && FORM.x > 0.2 && FORM.y < 0.3;
-  float dI = iceBlock(q), dF = furniture(q), cloth = linen, bed = hollow, dR = shell(q), dX = fittings(q);
+  amber = THING.w == 1.0 && lights < 0.1 && dT < 0.02;
+  float dI = iceBlock(q), dF = furniture(q), cloth = linen < dF * 1.15 + 0.003 ? 0.0 : 1.0, bed = hollow, dR = shell(q), dX = fittings(q);
   vec3 s = q + SEED * 3.0;
   vec4 n1 = tex(s * 0.31), n2 = tex(s * 1.1);
   vec3 alb; float gloss = 0.15;
@@ -1104,7 +1105,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
     alb = vec3(0.13, 0.1, 0.075) * (0.5 + n2.y); gloss = 0.4;
     if (MORE.x < 0.5 && LAMP.x > 0.01 && length(q - LAMP.yzw) < 0.06) own += lampColour() * LAMP.x * 9.0;
   } else if (dT < dF && dT < near) {
-    alb = mix(vec3(0.035, 0.04, 0.032), mix(vec3(0.12, 0.112, 0.1), vec3(0.016, 0.013, 0.012), isHair), FORM.y);
+    alb = mix(vec3(0.035, 0.04, 0.032), mix(vec3(0.05, 0.044, 0.04), vec3(0.016, 0.013, 0.012), isHair), FORM.y);
     alb = mix(alb, vec3(0.12, 0.05, 0.045), FORM.z * 0.7) * (0.5 + n2.x);
     if (THING.w == 1.0 || THING.w == 3.0) alb = mix(alb, vec3(0.2, 0.17, 0.13) * (0.4 + n2.y), (1.0 - FORM.y) * FORM.x); // painted wood
     if (THING.w == 1.0 && FORM.y < 0.6) { // boards, and years of weather on them
@@ -1127,6 +1128,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
   } else if (dF < near && (SHAPE != 5.0 || dF < dR)) {
     alb = cloth < 0.012 ? vec3(0.4, 0.385, 0.34) : vec3(0.12, 0.09, 0.07);
     if (SHAPE == 5.0 && cloth < 0.012 && FURN.x < 2.5) alb = mix(alb, vec3(0.6, 0.66, 0.7), smoothstep(0.3, 0.8, n.y) * (1.0 - uThaw) * smoothstep(-0.02, 0.07, bed));
+    if (cloth < 0.012) alb *= mix(vec3(0.34, 0.38, 0.46), vec3(1), smoothstep(-0.07, 0.06, bed)); // little light gets down there
     if (FURN.x == 8.0 && cloth < 0.012) alb = vec3(0.07, 0.065, 0.06);
     alb *= 0.5 + n2.y; gloss = 0.3;
     if (MORE.x > 0.5) { // the glass of the television
@@ -1140,7 +1142,8 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
     }
   } else {
     float line;
-    alb = wallPaint(q, s, n1, n2, n.y, gloss, line);
+    // Where snow meets something the surface leans, and is snow all the same
+    alb = wallPaint(q, s, n1, n2, SHAPE == 5.0 && n.y > -0.2 && q.y < floorAt(q) + 0.06 ? 1.0 : n.y, gloss, line);
     vec4 fine = tex(SKEW * s * 4.3) * 0.6 + tex(SKEW * s.zxy * 2.1) * 0.4;
     vec4 grit = tex(SKEW * s * 15.0);
     float close = 1.0 - smoothstep(0.8, 4.0, t);
@@ -1219,7 +1222,8 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
   // Under the water line: light moving on things
   if (p.y < LEVEL) {
     float a = tex(vec3(q.xz * 0.6 + uTime * 0.02, uTime * 0.03)).x, b = tex(vec3(q.zx * 0.7 - uTime * 0.016, 0.4 + uTime * 0.021)).y;
-    float ripple = 0.85 + 0.55 * pow(smoothstep(0.2, 0.0, abs(a - b)), 2.0);
+    float c = tex(vec3(q.zx * 1.7 + a * 0.3, 0.2 - uTime * 0.04)).z, wide = tex(vec3(q.xz * 0.16, uTime * 0.012)).w;
+    float ripple = 0.72 + (0.7 * exp(-abs(a - b) * 13.0) + 0.45 * exp(-abs(c - b) * 9.0)) * smoothstep(0.3, 0.7, wide) + 0.25 * wide;
     skin *= ripple; own *= ripple;
   }
 #ifdef LIGHT
@@ -1296,7 +1300,7 @@ void main() {
     skin = k; col = e;
     unfolded = vec3(quarter(n.xz, -TURNED), n.y).xzy;
     second = 0.0;
-    warm = pane && cp == 0;
+    warm = amber && cp == 0;
     if (t >= FAR - 0.6) t = 30.0;
     else if (pane && cp == 0 && t < 4.5 && !surface) {
       // The room again, the other way round, and whoever is looking, from the far side of it
@@ -1329,7 +1333,7 @@ void main() {
         drop_ += normalize(fract(g) - 0.501) * smoothstep(0.06, 0.0, abs(r - when * 0.5)) * (1.0 - when) * 0.35;
       }
       // Ripples too small to see spread what is reflected, the more the further it is
-      vec2 fine = (vec2(rnd(), rnd()) + vec2(rnd(), rnd()) - 1.0) * (0.012 + 0.03 * uThaw);
+      vec2 fine = (vec2(rnd(), rnd()) + vec2(rnd(), rnd()) - 1.0) * (0.004 + 0.012 * uThaw);
       vec3 up = normalize(vec3((a.x + b.x * 0.5) * calm + drop_.x + fine.x, 1.0, (a.y + b.y * 0.5) * calm + drop_.y + fine.y));
       if (!under) {
         vec3 clear = exp(-(t - tw) * vec3(1.5, 0.85, 0.95));
@@ -1365,13 +1369,13 @@ void main() {
     vec3 q = vec3(pp.x, pp.y - BASE, pp.z);
     float m = 0.12 + smoothstep(0.35, 0.75, tex(pp * 0.09 + vec3(SEED, -uTime * 0.006, uTime * 0.004)).x);
     if (SHAPE != 5.0) {
-      float w = beam(q) * m * 0.12 * dt * exp(-gone * 0.09);
+      float w = beam(q) * m * 0.12 * dt * exp(-gone * 0.09) * smoothstep(0.0, 2.2, gone); // not on the eye itself
       sum += w;
       if (w > 0.0 && rnd() * sum < w) { mote = q; cm = C; }
     }
     if (LAMP.x > 0.01) { vec3 e = q - LAMP.yzw; air += lampColour() * LAMP.x * 0.012 * dt / (0.012 + dot(e, e) * (1.0 + dot(e, e))); }
   }
-  sum /= 1.0 + 3.5 * sum; // from within, a shaft of light is not a wall of it
+  sum /= 1.0 + 5.0 * sum; // from within, a shaft of light is not a wall of it
   if (sum > 0.002) { enter(cm); air += uSky * sum * visible(mote, sunDir(), 9.0, true); }
   enter(0);
   pp = uCam; rr = look; gone = 0.0;

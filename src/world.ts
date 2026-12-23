@@ -175,14 +175,27 @@ export class World {
         }
       } else next = this.again(room);
     } else {
-      const kind = this.kindFor(from);
+      // The first time, what is seen through the first door is a bed in the snow
+      const first = this.mind.visits === 0 && this.crossed === 0 && from === this.here && !this.shown && i === 0;
+      const kind = first ? 'snow' : this.kindFor(from);
       this.kindsLately = [kind, ...this.kindsLately].slice(0, 8);
       next = draft(kind, this.mind, this.thaw, this.whatsLately);
+      if (first) {
+        this.shown = true;
+        next.weather = 1;
+        const way = next.doors.find((e) => e.side < 4 && !e.flat);
+        if (way) {
+          const p = placeOf(next, way);
+          Object.assign(next, { what: 5, form: 0, figure: 0 });
+          next.furn = { kind: 2, x: p.x - p.nx * 2.6 - p.nz * 0.5, z: p.z - p.nz * 2.6 + p.nx * 0.5, turn: Math.atan2(p.nx, p.nz) + 0.6 };
+          next.doors = [way, ...next.doors.filter((e) => e !== way)];
+        }
+      }
       if (next.what < 5) this.whatsLately = [next.what, ...this.whatsLately].slice(0, 2);
       if (next.shape === 0 || next.shape === 6) next.grown = clamp((seen * 1.5 + unrest * 0.4 + this.thaw * 0.4 - 0.6) * (0.4 + next.dice));
     }
     const ways = next.doors.map((e, j) => ({ e, j })).filter(({ e }) => !e.shut && !e.flat && e.side !== 4 && !e.to);
-    const way = next.kind === 'stairs' ? (from.base > this.tide - 1.2 || Math.random() < 0.6 ? ways[0] : ways[1]) : pick(ways);
+    const way = next.kind === 'snow' && this.shown && this.crossed === 0 && ways[0]?.j === 0 && next.furn.kind === 2 ? ways[0] : next.kind === 'stairs' ? (from.base > this.tide - 1.2 || Math.random() < 0.6 ? ways[0] : ways[1]) : pick(ways);
     if (way) this.link(from, i, next, way.j);
   }
 
@@ -412,6 +425,7 @@ export class World {
     return null;
   }
 
+  private shown = false;
   private preceded = false; // once
   private enter(room: Room): void {
     const old = this.here;
@@ -677,7 +691,7 @@ export class World {
       set(9, room.x, room.z, room.puddle, room.weather);
       if (room.ice) set(9, room.ice.x, room.ice.z, room.puddle, room.weather);
       set(10, ...(room.trail ?? ([99, 0, 0, 1] as [number, number, number, number])));
-      set(11, room.lamp.tv ? 1 : 0, room.lamp.flicker ? 1 : 0, room.lift, 0);
+      set(11, room.lamp.tv ? 1 : 0, room.lamp.flicker ? 1 : 0, room.lift, room.shape === 5 ? Math.max(0, floorAt(room, room.furn.x, room.furn.z) - 0.05) : 0);
       for (let i = 0; i < 4; i++) {
         const d = room.doors[i];
         if (!d) {

@@ -165,7 +165,7 @@ void main() {
   float g = dot(c, vec3(0.3, 0.55, 0.15));
   c = mix(g * mix(vec3(0.92, 1.0, 1.06), vec3(1.1, 0.98, 0.78), 0.45), c, uColour);
   vec2 v = (gl_FragCoord.xy / uRes - 0.5) * vec2(1.0, 0.9);
-  c *= 1.0 - smoothstep(0.1, 0.62, dot(v, v) * 1.7) * 0.8;
+  c *= 1.0 - smoothstep(0.1, 0.62, dot(v, v) * 1.6) * 0.66;
   // The eye gets used to the dark, slowly and not wholly
   c *= texelFetch(uEye, ivec2(0), 0).r;
   c = c * c / (c + 0.13); // the dark stays dark
@@ -194,7 +194,7 @@ void main() {
     vec2 uv = (vec2(i & 7, i >> 3) + 0.5) / 8.0;
     sum += log(0.004 + lum(textureLod(uNow, uv, 4.0).rgb));
   }
-  float goal = clamp(pow(0.085 / exp(sum / 64.0), 0.62) * 2.2, 0.9, 7.5);
+  float goal = clamp(pow(0.085 / exp(sum / 64.0), 0.62) * 2.2, 0.9, 10.0);
   float was = texelFetch(uThen, ivec2(0), 0).r;
   if (isnan(goal)) goal = 1.0;
   frag = vec4(!(was >= 0.01) || isinf(was) ? goal : exp(mix(log(was), log(goal), uRate * (goal < was ? 2.5 : 1.0))), 0, 0, 1);
