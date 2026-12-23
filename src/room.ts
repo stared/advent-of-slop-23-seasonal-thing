@@ -219,9 +219,14 @@ export const draft = (kind: Kind, mind: Mind, thaw: number, lately: number[]): R
     if (r() < frozen) blockOf(room);
   };
   const furnish = (list: number[]): void => {
-    const kind_ = pick(list);
-    const big = kind_ === 2 ? 1.0 : kind_ === 1 ? 0.45 : 0.75;
-    const at = spot(room, big, undefined, { x: room.x, z: room.z, r: room.what === 5 ? 0 : 0.9 });
+    // Where there is no space for it, a chair
+    let kind_ = pick(list);
+    const place = (size: number): { x: number; z: number } | null => spot(room, size, undefined, { x: room.x, z: room.z, r: room.what === 5 ? 0 : 0.9 });
+    let at = place(kind_ === 2 ? 1.0 : kind_ === 1 ? 0.45 : 0.75);
+    if (!at) {
+      kind_ = 1;
+      at = place(0.45);
+    }
     if (!at) return;
     let turn = r() * 6.3;
     if (kind_ === 8) {
@@ -327,7 +332,7 @@ export const draft = (kind: Kind, mind: Mind, thaw: number, lately: number[]): R
     room.param = mix(1.7, 2.4, r());
     room.skin = pick([5, 1, 3]);
     room.doors.push(door(3, 0), door(2, 0, -room.param));
-    room.lamp = { w: 0.45, x: 0, y: 2.2, z: -room.d + 0.9, tv: false, flicker: r() < 0.5 };
+    room.lamp = { w: 0.95, x: 0, y: 2.05 - room.param, z: room.d - 0.8, tv: false, flicker: r() < 0.5 };
   } else if (kind === 'pool') {
     size(2.9, 3.6, 3.2, 4, 3.4, 4);
     room.shape = 4;

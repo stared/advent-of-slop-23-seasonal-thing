@@ -4,7 +4,7 @@ import { GX, GY, GZ, type Ice } from './ice';
 import { adapt, gather, join, print, settle, share, vertex } from './passes';
 import { COLUMNS, paths, scene, SLOTS } from './scene';
 import { hint } from './hint';
-import { Sound } from './sound';
+import { type Ground, Sound } from './sound';
 import { back, go, type Room, type Way, World } from './world';
 
 const app = document.querySelector<HTMLElement>('#app');
@@ -318,18 +318,34 @@ const start = (gl: WebGL2RenderingContext): void => {
       entry = { x: eye.x, z: eye.z, at: clock };
       world.look(eye, forward, Math.atan((0.5 * wide) / zoom) + 0.12);
     }
+    const steps = Math.floor(eye.walked / 0.72);
     eye.walked += Math.hypot(eye.x - was.x, eye.z - was.z);
+    if (Math.floor(eye.walked / 0.72) > steps) {
+      const { here } = world;
+      const deep = world.levelIn(here) - floor;
+      const on: Ground = deep > 0.02 ? 'water' : here.shape === 5 ? 'snow' : here.skin === 1 || here.skin === 5 || here.kind === 'ice' ? 'stone' : 'wood';
+      sound?.step(on, clamp(deep), steps % 2 ? 1 : -1);
+    }
     guide.toggle(eye.walked < 0.8 && clock > 2.5);
 
     floor += (world.ground(eye) - floor) * (1 - Math.exp(-dt * 9));
     const wet = world.water - world.here.base;
-    eye.y = floor + 1.6 + Math.sin(eye.walked * 4.4) * 0.02 * calm + (wet > 1.6 ? Math.sin(clock * 0.5) * 0.04 : 0);
+    eye.y = floor + 1.6 + Math.cos((eye.walked / 0.72) * Math.PI * 2) * -0.013 * calm + (wet > 1.6 ? Math.sin(clock * 0.5) * 0.04 : 0);
 
     passing -= dt;
     if (passing < -7) passing = 24 + Math.random() * 50;
     const near = clamp(1 - thing.far / 4) * (0.5 + 0.5 * clamp(1.5 - thing.angle));
     const under = eye.y < world.levelIn(world.here);
-    sound?.hear({ thaw: world.thaw, near, under, shut, stare, mind });
+    // What is heard of the rooms: this one, and less of the next
+    let [rain, hiss] = [0, 0];
+    for (const s of world.sights) {
+      const part = [1, 0.35, 0.1][s.depth] ?? 0;
+      if (s.room.weather === 2) rain = Math.max(rain, part);
+      if (s.room.lamp.tv && s.room.lamp.w > 0) hiss = Math.max(hiss, part);
+    }
+    const { here } = world;
+    const hollow = here.shape === 5 ? 0.05 : clamp((here.w * here.d * here.h) / 75, 0.12, 1) * (here.skin === 1 || here.skin === 5 ? 1.2 : 0.85);
+    sound?.hear({ size: hollow, rain, hiss, thaw: world.thaw, near, under, shut, stare, mind });
 
     // Drawing
     if (!now || !then || !mixed || !seen || !seen0 || !known || !known0 || !spare || !rays) return;

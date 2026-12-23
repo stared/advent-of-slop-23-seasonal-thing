@@ -1200,6 +1200,7 @@ void main() {
     }
     if (LAMP.x > 0.01) { vec3 e = q - LAMP.yzw; air += lampColour() * LAMP.x * 0.012 * dt / (0.012 + dot(e, e) * (1.0 + dot(e, e))); }
   }
+  sum /= 1.0 + 3.5 * sum; // from within, a shaft of light is not a wall of it
   if (sum > 0.002) { enter(cm); air += uSky * sum * visible(mote, sunDir(), 9.0, true); }
   enter(0);
   pp = uCam; rr = look; gone = 0.0;

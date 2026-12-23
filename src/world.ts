@@ -490,14 +490,14 @@ export class World {
       lamp: room.lamp.w > 0 && !room.lamp.tv ? room.lamp : null,
       within: lit > 0.05 && what < 2 ? (a, b, c) => (b < 2.2 * form ? 0.55 * lit * Math.exp(-((cone(a, b, c) / 0.13) ** 2)) : 0) : null,
       water: wet,
-      gaze: hit.what === 'ice' && hit.room === room && !shut ? { x: hit.x, y: hit.y, z: hit.z, w: 4 } : null,
+      gaze: hit.what === 'ice' && hit.room === room && !shut ? { x: hit.x, y: hit.y, z: hit.z, w: 6.5 } : null,
       holds: (a, b, c) => core > 0 && b < tall && Math.hypot(a - x, c - z) < core,
     };
     const before = ice.left;
     const fall = ice.live(dt, heat, every);
     if (fall) this.falls.push({ ...fall, room });
     const gone = Math.max(0, ice.start - ice.left) * ice.s ** 3;
-    room.puddle = Math.max(room.puddle, Math.min(1.9, Math.sqrt(gone) * 1.35));
+    room.puddle = Math.max(room.puddle, Math.min(1.9, Math.sqrt(gone) * 1.05));
     if (before > 0 && ice.left <= 0) room.ice = null;
   }
 

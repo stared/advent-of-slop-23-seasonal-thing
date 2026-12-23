@@ -1,7 +1,8 @@
 // All sound is made here: ice, water, a wind that has got indoors, and a carol that nobody quite remembers.
 import { clamp, type Mind } from './mind';
 
-type Heard = { thaw: number; near: number; under: boolean; shut: boolean; stare: number; mind: Mind };
+export type Ground = 'snow' | 'wood' | 'stone' | 'water';
+type Heard = { size: number; rain: number; hiss: number; thaw: number; near: number; under: boolean; shut: boolean; stare: number; mind: Mind };
 
 // "Stille Nacht", F. X. Gruber, 1818. Semitones from the first note, and beats.
 const carol: [number, number][] = [
@@ -18,6 +19,8 @@ export class Sound {
   private breath: GainNode;
   private drone: OscillatorNode[] = [];
   private hum: GainNode;
+  private rain: GainNode;
+  private hiss: GainNode;
   private noise: AudioBuffer;
   private next = { drip: 0, crack: 0, note: 0, beat: 0 };
   private place = 0;
@@ -64,6 +67,8 @@ export class Sound {
     };
     this.wind = air('bandpass', 320, 2.2);
     this.breath = air('bandpass', 700, 0.8).gain;
+    this.rain = air('highpass', 1500, 0.3).gain;
+    this.hiss = air('bandpass', 5200, 0.5).gain;
 
     this.hum = ctx.createGain();
     this.hum.gain.value = 0.05;
@@ -100,6 +105,53 @@ export class Sound {
     o.stop(at + length + 0.05);
   }
 
+  // A short piece of noise
+  private brush(at: number, frequency: number, q: number, length: number, loud: number, pan: number, dry: number): void {
+    const { ctx } = this;
+    const source = ctx.createBufferSource();
+    source.buffer = this.noise;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = frequency;
+    filter.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(loud, at + length * 0.15);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    const p = ctx.createStereoPanner();
+    p.pan.value = pan;
+    const straight = ctx.createGain();
+    straight.gain.value = dry;
+    source.connect(filter).connect(g).connect(p);
+    p.connect(this.wet);
+    p.connect(straight).connect(this.lid);
+    source.start(at, Math.random() * 3, length + 0.05);
+  }
+
+  // One foot
+  step(on: Ground, deep: number, foot: number): void {
+    const now = this.ctx.currentTime + 0.005;
+    const r = Math.random;
+    const pan = foot * 0.12;
+    const brush = (at: number, f: number, q: number, length: number, loud: number, side: number, dry: number): void => this.brush(at, f, q, length, loud * 2.6, side, dry);
+    const tone = (at: number, from: number, to: number, slide: number, length: number, loud: number, side: number, dry: number, type?: OscillatorType): void => this.tone(at, from, to, slide, length, loud * 1.8, side, dry, type);
+    if (on === 'snow') {
+      for (let i = 0; i < 6; i++) brush(now + i * 0.024 + r() * 0.012, 900 + r() * 1900, 1.6, 0.05 + r() * 0.05, 0.1 + r() * 0.1, pan, 0.9);
+      tone(now, 95, 60, 0.05, 0.1, 0.05, pan, 0.8);
+    } else if (on === 'water') {
+      brush(now, 420 + r() * 200, 0.9, 0.42, 0.2 + 0.1 * deep, pan, 0.6);
+      brush(now + 0.09, 1300 + r() * 700, 1.2, 0.3, 0.08, -pan, 0.4);
+      for (let i = 0; i < 3; i++) { const f = 300 + r() * 600; tone(now + 0.08 + r() * 0.3, f, f * 1.8, 0.05, 0.09, 0.03, r() - 0.5, 0.3); }
+    } else if (on === 'wood') {
+      tone(now, 120 + r() * 25, 62, 0.05, 0.13, 0.17, pan, 0.6);
+      brush(now, 620, 1.2, 0.05, 0.1, pan, 0.5);
+      if (r() < 0.13) { const f = 210 + r() * 160; tone(now + 0.08, f, f * (1.15 + r() * 0.3), 0.25, 0.34, 0.022, pan, 0.4, 'sawtooth'); }
+    } else {
+      brush(now, 1700 + r() * 500, 1.4, 0.035, 0.12, pan, 0.4);
+      tone(now, 105, 70, 0.04, 0.08, 0.09, pan, 0.5);
+    }
+  }
+
   // Ice coming down
   fall(size: number, near: number): void {
     const now = this.ctx.currentTime;
@@ -117,12 +169,16 @@ export class Sound {
     void (quiet ? this.ctx.suspend() : this.ctx.resume());
   }
 
-  hear({ thaw, near, under, shut, stare, mind }: Heard): void {
+  hear({ size, rain, hiss, thaw, near, under, shut, stare, mind }: Heard): void {
     const { ctx, next } = this;
     const now = ctx.currentTime;
     const r = Math.random;
     const ease = (p: AudioParam, v: number, s = 0.6): unknown => p.setTargetAtTime(v, now, s);
     ease(this.lid.frequency, under ? 380 : shut ? 900 : 9000 * 0.12 ** stare, under ? 1 : 0.2);
+    // Snow swallows a sound, and a hall gives it back
+    ease(this.wet.gain, 0.08 + 0.95 * size, 0.5);
+    ease(this.rain.gain, rain * 0.075, 0.5);
+    ease(this.hiss.gain, hiss * 0.022, 0.3);
     // It goes away for a while, and that is worse.
     const swell = Math.max(0.06, Math.sin(now * 0.11) * 0.6 + Math.sin(now * 0.047 + 1) * 0.6);
     const gust = 0.5 + 0.5 * Math.sin(now * 0.23) * Math.sin(now * 0.071 + 2);
