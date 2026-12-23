@@ -64,5 +64,5 @@ export const dwell = (mind: Mind, now: Moment): void => {
     toward('unrest', 0, 25);
   } else toward('stillness', 0, 80);
   if (!now.on) toward('longing', 0, 160);
-  if (now.on) mind.seen = clamp(mind.seen + dt / 110);
+  if (now.on) mind.seen = clamp(mind.seen + dt / 70);
 };

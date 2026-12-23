@@ -132,6 +132,7 @@ const start = (gl: WebGL2RenderingContext): void => {
   let passing = 40;
   let old: Vec = [0, 0, 1];
   let speed = 0;
+  let wasDown = false;
 
   const draw = (stamp: number): void => {
     requestAnimationFrame(draw);
@@ -173,8 +174,10 @@ const start = (gl: WebGL2RenderingContext): void => {
     const length = Math.hypot(...raw);
     const gaze = raw.map((v) => v / length) as Vec;
     const turned = Math.acos(clamp(gaze[0] * old[0] + gaze[1] * old[1] + gaze[2] * old[2], -1, 1));
+    const jumped = point.touch && point.down !== wasDown; // a finger lands anywhere: that is not a glance
+    wasDown = point.down;
     old = gaze;
-    speed += (turned / dt - speed) * (1 - Math.exp(-dt * 4));
+    speed += ((jumped ? speed : turned / dt) - speed) * (1 - Math.exp(-dt * 4));
     steady = speed < 0.12 ? steady + dt : 0;
 
     const toThing = (room: Room): { angle: number; far: number } => {
@@ -184,11 +187,20 @@ const start = (gl: WebGL2RenderingContext): void => {
       return { angle: Math.acos(clamp((v[0] * gaze[0] + v[1] * gaze[1] * 0.4 + v[2] * gaze[2]) / far, -1, 1)), far };
     };
     const here = Math.floor(eye.z / L);
+    // Another room is only seen through its doors.
+    const visible = (room: Room): boolean => {
+      if (room.id === here) return true;
+      const door = (room.id > here ? here + 1 : here) * L;
+      const z = (room.id + 0.5) * L + room.z;
+      const t = (door - eye.z) / (z - eye.z);
+      const x = eye.x + (room.x + world.bend(z) - eye.x) * t - world.bend(door);
+      return Math.abs(x) < 0.68 + 0.7 * t;
+    };
     let looked: number | null = null;
     let rapt = false; // near enough to it to stay
     for (const id of [here, here + Math.sign(gaze[2])]) {
       const { angle, far } = toThing(world.room(id));
-      if (looked === null && angle < Math.atan(0.75 / far) + 0.03 && (id === here || angle < 0.12)) {
+      if (looked === null && angle < Math.atan(0.75 / far) + (id === here ? 0.09 : 0.02) && visible(world.room(id))) {
         looked = id;
         rapt = far < 2.7;
       }
@@ -228,9 +240,9 @@ const start = (gl: WebGL2RenderingContext): void => {
     const behind = Math.cos(eye.yaw + tangent) < -0.2;
     dwell(mind, { dt, speed, on: looked !== null, flinch: wasOn !== null && looked === null && speed > 1.3, behind, shut, steady });
     wasOn = looked;
-    const still = clamp((steady - 1) / 12);
+    const still = clamp((steady - 1) / 6);
     stare += ((looked !== null || steady > 6 ? still * mind.seen : 0) - stare) * (1 - Math.exp(-dt * (speed > 0.4 ? 3 : 0.25)));
-    world.thaw = clamp(world.thaw + (dt / 300) * (shut ? 3 : 1) * (looked !== null ? 1.5 : 1));
+    world.thaw = clamp(world.thaw + (dt / 300) * (shut ? 3 : looked !== null ? 1.5 : 1));
     if (world.thaw >= 1) drowned += dt;
     if (ending && lid > 0.985 && drowned > 33) {
       drowned = 0;
@@ -240,7 +252,7 @@ const start = (gl: WebGL2RenderingContext): void => {
       keep(mind);
       frame = 0;
     }
-    world.live(dt, eye, looked, (room) => toThing(room).angle < 0.9, shut);
+    world.live(dt, eye, looked, (room) => toThing(room).angle < 0.9 && visible(room), shut);
     if (frame % 600 === 0) keep(mind);
 
     // Whatever the eye rests on begins to grow.
@@ -298,7 +310,6 @@ const start = (gl: WebGL2RenderingContext): void => {
     one('uWater', world.water);
     one('uBend', world.crooked);
     one('uPass', passing < 0 ? -2.4 - passing * 0.7 : 9);
-    one('uPulse', 0.4 + 0.6 * Math.max(0, Math.sin(clock * 2.3)) ** 4);
     gl.uniform3f(place.at('uCam'), eye.x, eye.y, eye.z);
     gl.uniformMatrix3fv(place.at('uLook'), false, [...right, ...up, ...forward]);
     gl.uniform3fv(place.at('uSky'), sky);

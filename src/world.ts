@@ -20,6 +20,7 @@ export type Room = {
   kind: number;
   where: number;
   bulb: number;
+  dice: number;
   known: number; // seconds it has been looked at
 };
 
@@ -66,8 +67,9 @@ export class World {
       facing: r() * 6,
       ice: clamp(1.05 - this.thaw * 1.25 + r() * 0.1),
       fir: clamp(1 - seen * 0.75 + stillness * 0.3 - r() * 0.25),
-      figure: r() < 0.25 + longing + dread * 0.7 ? clamp(longing * 1.1 + dread * 0.6 + seen * 0.3) : 0,
-      branch: clamp(unrest * 0.95 + seen * 0.3 * r() - 0.08),
+      figure: 0,
+      branch: 0,
+      dice: r(),
       lights: clamp(0.35 + stillness * 0.6 + longing * 0.3 - dread * 0.4),
       window: r() < seen * 0.4 ? 0 : window,
       kind: r() < 0.8 ? 1 + Math.floor(r() * 3) : 0,
@@ -81,7 +83,16 @@ export class World {
       if (id === 1) Object.assign(room, { kind: 2, bulb: 0, window: -1 });
       if (id === 2) Object.assign(room, { bulb: 0.9 });
     }
-    return room;
+    return Object.assign(room, this.becoming(room.dice), id === 0 && this.thaw < 0.2 && winters === 0 ? { figure: 0, branch: 0 } : {});
+  }
+
+  // What a room nobody has looked into holds, for this mind.
+  private becoming(dice: number): { figure: number; branch: number } {
+    const { longing, dread, unrest, seen } = this.mind;
+    return {
+      figure: dice < 0.25 + longing + dread * 0.7 ? clamp(longing * 1.1 + dread * 0.6 + seen * 0.3) : 0,
+      branch: clamp(unrest * 0.95 + seen * 0.3 * dice - 0.08),
+    };
   }
 
   // Everything that happens to a room in a moment: under the gaze, and out of it.
@@ -101,7 +112,20 @@ export class World {
         room.figure = clamp(room.figure + near * (longing * 1.6 + dread * 0.4 - unrest * 0.5));
         room.branch = clamp(room.branch + near * (unrest * 1.8 + dread * 0.8 - longing * 0.2));
         room.lights = clamp(room.lights + near * (stillness + longing * 0.6 - dread * 1.5));
-        if (room.known > 6) room.fir = clamp(room.fir - near * (0.5 + longing + unrest));
+        if (room.known < 16) {
+          if (room.known > 5) room.fir = clamp(room.fir - near * (0.6 + longing + unrest));
+        } else {
+          // Looked at for too long, it stops being anyone.
+          room.figure = clamp(room.figure - near * 2.6);
+          room.branch = clamp(room.branch + near * 0.9, 0, 0.8);
+          room.fir = clamp(room.fir + near * 0.9, 0, 0.75);
+          if (room.ice < 0.75 - this.thaw) room.ice = clamp(room.ice + dt * 0.045);
+        }
+      }
+      if (room.known === 0 && id !== here) {
+        const goal = this.becoming(room.dice);
+        room.figure = mix(room.figure, goal.figure, 1 - Math.exp(-dt / 12));
+        room.branch = mix(room.branch, goal.branch, 1 - Math.exp(-dt / 12));
       }
       if (shut || !inView(room)) {
         // Not looked at, it comes a little closer.
@@ -114,7 +138,10 @@ export class World {
       }
       // It is always seen from the back.
       const away = Math.atan2(room.x + this.bend((id + 0.5) * L) - camera.x, (id + 0.5) * L + room.z - camera.z);
-      room.facing = room.figure > 0.25 ? -away : room.facing;
+      if (room.figure > 0.05) {
+        const turn = Math.atan2(Math.sin(-away - room.facing), Math.cos(-away - room.facing));
+        room.facing += turn * (1 - Math.exp(-dt * (inView(room) && !shut ? 0.35 : 4)));
+      }
     }
     for (const spot of this.spots) if (spot.w !== 0) spot.w = clamp(spot.w * (1 + dt * 0.012), -1, 1);
   }

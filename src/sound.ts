@@ -139,8 +139,8 @@ export class Sound {
     const beat = Math.max(near, shut ? 0.8 : 0) * (0.4 + mind.dread);
     if (now > next.beat) {
       if (beat > 0.12) {
-        this.tone(now, 52, 34, 0.12, 0.26, 0.4 * beat, 0, 0.9);
-        this.tone(now + 0.27, 47, 32, 0.12, 0.24, 0.26 * beat, 0, 0.9);
+        this.tone(now, 52, 34, 0.12, 0.26, 0.18 * beat, 0, 0.7);
+        this.tone(now + 0.27, 47, 32, 0.12, 0.24, 0.11 * beat, 0, 0.7);
       }
       next.beat = now + 1.35 - 0.35 * clamp(beat);
     }

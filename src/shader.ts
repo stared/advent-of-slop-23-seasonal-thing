@@ -25,7 +25,6 @@ uniform float uWater;   // height of the water
 uniform float uBend;    // how far the row of rooms has stopped being straight
 uniform float uSeen;    // how much has been looked at
 uniform float uPass;    // something going by outside
-uniform float uPulse;
 uniform vec3 uSky, uFar, uNear;
 uniform int uBase;
 uniform vec4 uA[${CELLS}];   // x, z, facing, ice
@@ -39,6 +38,7 @@ const float W = 2.5;
 const float H = 3.3;
 const float WY = 1.85;
 const float WR = 0.78;
+const mat3 SKEW = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6);
 
 float slack = 0.0; // while marching: how much relief a wall may turn out to have
 float tip; // distance to the nearest small light, set by thing()
@@ -95,14 +95,16 @@ float figure(vec3 p, float g, float wrong) {
   d = smin(d, rod(q, vec3(0.225, 1.31, 0), vec3(0.25 + wrong * 0.12, 0.98 - wrong * 0.2, 0.02), 0.042), 0.05);
   d = smin(d, rod(q, vec3(0.25 + wrong * 0.12, 0.98 - wrong * 0.2, 0.02), vec3(0.235 + wrong * 0.05, 0.64 - wrong * 0.5, 0.07), 0.03), 0.03);
   d = smin(d, rod(p, vec3(0, 1.38, 0), vec3(0.01, 1.47, 0.03), 0.062), 0.09);
-  d = smin(d, length((p - vec3(0.015, 1.545 + wrong * 0.05, 0.05)) * vec3(1.05, 0.84, 0.9)) - 0.108, 0.07);
+  d = smin(d, length((p - vec3(0.015, 1.545 + wrong * 0.05, 0.05)) * vec3(1.05, 0.84, 0.9)) - 0.1, 0.07);
   return d * 0.8 + (1.0 - g) * (1.0 - g) * 0.3;
 }
 
 // It starts from where the shoulders would be.
 float branching(vec3 p, float g) {
   if (g < 0.04) return 9.0;
-  p.y -= 1.15;
+  p -= vec3(0.1, 1.12, 0.0);
+  p.xy *= rot(0.42);
+  p.yz *= rot(-0.25);
   p /= g;
   float d = 9.0, s = 1.0, len = 0.42, thick = 0.034;
   for (int i = 0; i < 6; i++) {
@@ -110,7 +112,8 @@ float branching(vec3 p, float g) {
     thick *= 0.93;
     p.y -= len;
     p.xz += vec2(0.05, -0.035) * sin(float(i) * 2.4 + 0.7);
-    p.xz = abs(p.xz);
+    if (i != 1) p.x = abs(p.x);
+    if (i > 0) p.z = abs(p.z);
     p.xy *= rot(0.5 + 0.05 * sin(uTime * 0.2 + float(i)));
     p.xz *= rot(0.9);
     p *= 1.32; s *= 1.32;
@@ -285,10 +288,10 @@ vec3 inside(vec3 p, vec3 rd, int c, float mid, vec3 surface) {
     vec3 q = p + rd * t;
     d = thing(vec3(q.x - bend(q.z), q.y, q.z - mid), c);
     glow += exp(-tip * 48.0) * 0.3 + exp(-tip * 11.0) * 0.018;
-    if (d < 0.004 || t > 2.2) break;
+    if (d < 0.004 || t > 2.2 || q.y < 0.0) break;
     t += max(d * 0.8, 0.02);
   }
-  float hit = d < 0.02 ? 1.0 : 0.0;
+  float hit = d < 0.008 ? 1.0 : 0.0;
   float depth = min(t, 1.9);
   vec4 n = tex((p + rd * 0.3) * 0.45);
   vec4 cracks = tex((p + rd * 0.12) * 0.9);
@@ -309,10 +312,24 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
   if (s != 0.0 && q.x * s > W + 0.2 && length(vec2(q.z, q.y - WY)) < WR - 0.02) {
     vec2 h = vec2(q.z, q.y - WY);
     float bars = smoothstep(0.02, 0.035, min(abs(h.x), abs(h.y)));
-    float n = tex(vec3(h * 0.25 + vec2(uTime * 0.012, uTime * 0.02), uTime * 0.008)).x;
-    float dirt = tex(vec3(h * 0.6, 0.2)).y;
+    vec3 out_ = normalize(rd + vec3(0, 0, 1e-4));
+    vec2 o = vec2(out_.z / max(abs(out_.x), 0.2) + float(c + uBase) * 1.7, out_.y / max(abs(out_.x), 0.2));
+    float sky = 0.55 + 0.6 * tex(vec3(o * vec2(0.08, 0.2) + uTime * 0.003, uTime * 0.004)).x + 0.25 * o.y;
+    // Land, with trees on it, and then the sea
+    float ridge = -0.1 + 0.16 * (tex(vec3(o.x * 0.07, 0.3, 0.1)).x - 0.5);
+    float trunk = abs(fract(o.x * 9.0) - 0.5) * 2.0;
+    float tall = 0.15 * hash(floor(o.x * 9.0) + 3.0) * smoothstep(0.35, 0.6, tex(vec3(o.x * 0.11, 0.7, 0.2)).y);
+    float trees = smoothstep(0.012, -0.012, o.y - ridge - tall * (1.0 - trunk));
+    float land = smoothstep(0.012, -0.012, o.y - ridge);
+    float white = 1.0 - smoothstep(0.1, 0.35, uThaw);
+    float see = mix(sky, 0.16, trees);
+    see = mix(see, mix(0.13, 0.8, white), land);
+    float level = mix(-0.75, 0.75, smoothstep(0.22, 0.86, uThaw)) + 0.012 * sin(o.x * 9.0 + uTime * 0.7);
+    float sea = smoothstep(0.01, -0.01, o.y - level);
+    see = mix(see, 0.16 + 0.12 * tex(vec3(o.x * 0.3, o.y * 1.6 - uTime * 0.02, uTime * 0.03)).x + 0.3 * smoothstep(0.03, 0.0, abs(o.y - level)), sea);
+    float dirt = tex(vec3(h * 0.6, 0.2)).y * 0.6 + 0.4 * smoothstep(WR, WR * 0.4, length(h));
     float pass = smoothstep(0.2, 0.75, abs(h.x + uPass) + 0.25 * h.y);
-    return uSky * bars * (0.55 + 1.5 * n) * (0.4 + dirt) * (0.12 + 0.88 * pass) * 1.7;
+    return uSky * bars * see * (0.45 + 0.75 * dirt) * (0.12 + 0.88 * pass) * 0.95;
   }
 
   vec3 n = normal(p, 0.004 + 0.002 * t);
@@ -340,7 +357,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
     if (q.y < 1.25 + 0.05 * n2.x && abs(q.y - 1.28) > 0.02) alb = mix(alb, vec3(0.09, 0.16, 0.14), 0.65 * smoothstep(0.62, 0.45, n1.y));
     alb *= 0.45 + 0.9 * n2.z;
     if (n.y > 0.7) { alb *= 0.45; gloss = 0.5; }
-    vec4 fine = tex(p * 4.7);
+    vec4 fine = tex(SKEW * p * 4.3) * 0.6 + tex(SKEW * p.zxy * 2.1) * 0.4;
     n = normalize(n + (fine.xyz - 0.5) * 0.34);
     alb *= 0.6 + 0.8 * fine.w;
     gloss *= smoothstep(0.35, 0.6, n1.w + 0.3 * (fine.x - 0.5)) * 1.6;
@@ -412,7 +429,6 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
   } else if (dT < dR) {
     col += exp(-lights * 95.0) * lamp * vec3(1.0, 0.45, 0.13) * 7.0;
   }
-  col += g.y * vec3(0.16, 0.012, 0.008) * uPulse * n2.x * 0.7;
 
   // Under the water line: light moving on things
   if (q.y < uWater) {
@@ -441,6 +457,7 @@ void main() {
   bool surface = tw > 0.0 && tw < t && uWater > 0.005;
 
   vec3 col = t < 20.5 ? shade(ro + rd * t, rd, t, true) : uFar;
+  float above = 0.35 + 0.9 * smoothstep(-0.5, 0.7, rd.y);
   vec3 murk = uSky * vec3(0.012, 0.024, 0.02) + uFar * vec3(0.05, 0.1, 0.085) + uNear * 0.2;
   float reach = t;
 
@@ -466,7 +483,7 @@ void main() {
   }
   if (under) {
     float d = surface ? tw : t;
-    col = mix(murk * 1.5 + uFar * 0.22 * smoothstep(-0.4, 1.0, rd.z) * vec3(0.4, 0.9, 0.85), col * vec3(0.5, 0.95, 0.9), exp(-d * vec3(0.5, 0.26, 0.27)));
+    col = mix(murk * 1.1 * above + uFar * 0.2 * smoothstep(-0.4, 1.0, rd.z) * vec3(0.4, 0.9, 0.85), col * vec3(0.5, 0.95, 0.9), exp(-d * vec3(0.42, 0.2, 0.21)));
   } else col = fogged(col, rd, reach);
 
   // Air: the light of the windows and the lamps, on dust or on snow
@@ -480,6 +497,20 @@ void main() {
     float m = 0.12 + smoothstep(0.35, 0.75, n);
     air += uSky * beam(q, c) * m * 0.17 * dt * exp(-dt * float(i) * 0.09);
     if (uC[c].w > 0.01) { vec3 e = q - bulbAt(c); air += vec3(1.0, 0.45, 0.15) * uC[c].w * 0.035 * dt / (0.03 + dot(e, e)); }
+  }
+  for (int i = 0; i < 4; i++) {
+    float d = 0.8 + 0.75 * float(i);
+    if (d > reach) break;
+    vec3 p = ro + rd * d;
+    int c = cellOf(p.z);
+    vec3 q = vec3(p.x - bend(p.z), p.y, p.z - (float(c + uBase) + 0.5) * L);
+    vec3 g = p * 5.0 + vec3(sin(uTime * 0.2) * 0.4, under ? -uTime * 0.05 : uTime * 0.22, uTime * 0.07);
+    vec3 id = floor(g);
+    float h = hash(dot(id, vec3(1.0, 57.0, 113.0)));
+    if (h > 0.5) continue;
+    vec3 o = 0.25 + 0.5 * vec3(h * 2.0, fract(h * 37.0), fract(h * 91.0));
+    float speck = smoothstep(0.045, 0.0, length(fract(g) - o));
+    col += speck * (uSky * (0.05 + 0.6 * beam(q, c)) + uFar * 0.5);
   }
   col += air;
 
