@@ -32,6 +32,7 @@ uniform vec4 uB[${CELLS}];   // fir, figure, branching, lights
 uniform vec4 uC[${CELLS}];   // side of the window, furniture, where, bulb
 uniform vec4 uSpot[${SPOTS}]; // where the gaze stayed; w > 0 moss, w < 0 sinew
 uniform float uOther[${CELLS}]; // how much of a room was grown rather than built
+uniform float uLoose;   // under water nothing is held down
 uniform float uLean;    // it moves as the visitor moves, later
 uniform sampler3D uNoise;
 
@@ -139,9 +140,13 @@ float branching(vec3 p, float g) {
 float thing(vec3 p, int c) {
   vec4 a = uA[c], b = uB[c];
   p -= vec3(a.x, 0.0, a.y);
+  float when = uTime * 0.21 + float(c + uBase) * 2.1;
+  p.y -= uLoose * (0.5 + 0.22 * sin(when));
   float wide = length(p.xz) - 1.5;
   tip = 9.0;
   if (wide > 0.4) return wide;
+  p.xy *= rot(uLoose * 0.2 * sin(when * 0.8 + 1.0));
+  p.yz *= rot(uLoose * 0.24 * cos(when * 0.7));
   p.xz *= rot(a.z);
   float d = fir(p, b.x);
   float only = tip;
@@ -170,6 +175,10 @@ float furniture(vec3 p, int c) {
   if (kind > 3.5) { p.y = H - p.y; kind -= 3.0; } // on the ceiling, as if it had always been there
   float b = length(p.xz) - 1.5;
   if (b > 0.3) return b;
+  float when = uTime * 0.17 + where * 9.0;
+  p.y -= uLoose * (0.9 + 0.3 * sin(when));
+  p.xy *= rot(uLoose * (0.5 + 0.3 * sin(when * 0.7)));
+  p.yz *= rot(uLoose * 0.5 * cos(when * 0.6));
   p.xz *= rot(kind > 1.5 && kind < 2.5 ? where * 0.5 : where * 9.0);
   if (kind < 1.5) { // chair
     vec3 q = vec3(abs(p.x), p.yz);
@@ -411,7 +420,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full) {
     g = grown(vec3(p.x - bend(p.z), p.yz));
     float v = veins(vec3(p.x - bend(p.z), p.yz));
     alb = mix(alb, vec3(0.07, 0.13, 0.035) * (0.5 + 1.6 * n2.x), smoothstep(0.16, 0.3, g.x + 0.2 * (fine.y - 0.5)));
-    alb = mix(alb, vec3(0.05, 0.033, 0.027) * (0.4 + 1.2 * fine.z), smoothstep(0.2, 0.32, g.y * (0.35 + v) + 0.1 * (fine.y - 0.5)));
+    alb = mix(alb, vec3(0.05, 0.033, 0.027) * (0.4 + 1.2 * fine.z), smoothstep(0.2, 0.42, g.y * (0.08 + 1.25 * v) + 0.12 * (fine.y - 0.5)));
     gloss = mix(gloss, 0.95, g.y);
   }
 

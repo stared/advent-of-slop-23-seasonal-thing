@@ -276,7 +276,7 @@ const start = (gl: WebGL2RenderingContext): void => {
     // Walking is looking ahead.
     const ahead = Math.cos(eye.yaw + tangent);
     let pace = 0.4 * Math.sign(ahead) * clamp((Math.abs(gaze[2]) - 0.8) / 0.18) * (rapt ? 0 : looked !== null ? 0.5 : 1);
-    pace *= clamp((clock - 6) / 5); // at first, only look
+    pace *= clamp((clock - 9) / 6); // at first, only look
     if (held.has('ArrowUp') || held.has('KeyW')) pace = 0.75 * Math.sign(ahead);
     if (held.has('ArrowDown') || held.has('KeyS')) pace = -0.6 * Math.sign(ahead);
     pace = (pace + eye.push * Math.sign(ahead)) * (shut ? 0 : 1) * (1 - 0.45 * clamp(world.water));
@@ -327,6 +327,7 @@ const start = (gl: WebGL2RenderingContext): void => {
     gl.uniform4fv(place.at('uSpot'), spots);
     gl.uniform1fv(place.at('uOther'), other);
     one('uLean', lean);
+    one('uLoose', clamp((world.water - 1.5) / 1.4) ** 2);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, mixed.buffer);
