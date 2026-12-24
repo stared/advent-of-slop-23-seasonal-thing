@@ -33,6 +33,19 @@ const season = (t: number): [Vec, Vec, Vec] => {
   return [blend(a[1], b[1]), blend(a[2], b[2]), blend(a[3], b[3])];
 };
 
+// The machine may take the picture away at any time, phones often do. The page then begins again, but not the year
+const YEAR = 'seasonal-thing-year';
+let year = 0;
+const carried = (): number => {
+  try {
+    const at = Number(sessionStorage.getItem(YEAR));
+    sessionStorage.removeItem(YEAR);
+    return at > 0 && at < 1 ? at : 0;
+  } catch {
+    return 0;
+  }
+};
+
 const start = async (gl: WebGL2RenderingContext): Promise<void> => {
   // Until there is a picture, something that still glows
   const ember = document.createElement('div');
@@ -48,6 +61,7 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
 
   const mind = remember();
   const world = new World(mind, mind.visits === 0);
+  world.thaw = carried();
   // What is said of each room, and the ice in it
   const facts = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, facts);
@@ -325,6 +339,7 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
     stare += ((looked !== null || steady > 6 ? still * mind.seen : 0) - stare) * (1 - Math.exp(-dt * (speed > 0.4 ? 3 : 0.25)));
     world.thaw = clamp(world.thaw + (dt / 420) * (shut ? 3 : looked !== null ? 1.5 : 1));
     if (world.thaw >= 1) drowned += dt;
+    year = Math.min(world.thaw, 0.97);
     if (ending && lid > 0.985 && drowned > 33) {
       drowned = 0;
       mind.winters++;
@@ -609,7 +624,13 @@ const lost = (): number => {
     return 9;
   }
 };
-canvas.addEventListener('webglcontextlost', () => (lost() > 2 ? still() : location.reload()));
+canvas.addEventListener('webglcontextlost', () => {
+  if (lost() > 2) return still();
+  try {
+    sessionStorage.setItem(YEAR, String(year));
+  } catch {}
+  location.reload();
+});
 const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
 if (gl && (gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float')))
   start(gl).catch((error: unknown) => {
