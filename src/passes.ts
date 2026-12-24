@@ -98,14 +98,42 @@ void main() {
   frag = vec4(sum / w, me.a);
 }`;
 
+// The light on what is seen in water: one path for each pixel, so neighbours have to help. Only the light is shared,
+// so what it falls on stays as sharp as the ripples let it.
+export const ripple = `#version 300 es
+precision highp float;
+out vec4 frag;
+uniform sampler2D uNow, uDeep, uThere;
+uniform float uStep;
+uniform vec2 uRes;
+float lum(vec3 c) { return dot(c, vec3(0.3, 0.55, 0.15)); }
+bool seen(ivec2 p) { return lum(texelFetch(uThere, p, 0).rgb) > 1e-4; }
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  vec3 me = texelFetch(uNow, at, 0).rgb;
+  frag = vec4(me, 1);
+  if (!seen(at)) return;
+  float far = texelFetch(uDeep, at, 0).a, l = lum(me), w = 1.0;
+  vec3 sum = me;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    ivec2 q = at + ivec2(x, y) * int(uStep);
+    if ((x == 0 && y == 0) || any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(uRes))) || !seen(q)) continue;
+    vec3 c = texelFetch(uNow, q, 0).rgb;
+    float lc = lum(c), k = (x == 0 || y == 0 ? 0.6 : 0.36) * exp(-abs(texelFetch(uDeep, q, 0).a - far) / (0.03 * far + 1e-4) / uStep);
+    k *= exp(-abs(lc - l) / ((uStep < 3.0 ? 4.0 : 1.5) * (0.5 * (l + lc) + 0.004)));
+    sum += c * k; w += k;
+  }
+  frag = vec4(sum / w, 1);
+}`;
+
 // Light on skin, and what shines by itself
 export const join = `#version 300 es
 precision highp float;
 out vec4 frag;
-uniform sampler2D uNow, uDeep, uSkin, uOwn;
+uniform sampler2D uNow, uDeep, uSkin, uOwn, uThere, uOnIt;
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
-  frag = vec4(texelFetch(uNow, p, 0).rgb * texelFetch(uSkin, p, 0).rgb + texelFetch(uOwn, p, 0).rgb, texelFetch(uDeep, p, 0).a);
+  frag = vec4(texelFetch(uNow, p, 0).rgb * texelFetch(uSkin, p, 0).rgb + texelFetch(uOwn, p, 0).rgb + texelFetch(uOnIt, p, 0).rgb * texelFetch(uThere, p, 0).rgb, texelFetch(uDeep, p, 0).a);
 }`;
 
 // Averages with what was there before: the picture settles where the eye rests.

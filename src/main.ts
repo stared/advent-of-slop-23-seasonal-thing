@@ -1,7 +1,7 @@
 import { drop, noise, programs, target, type Target } from './gl';
 import { clamp, dwell, keep, remember } from './mind';
 import { GX, GY, GZ, type Ice } from './ice';
-import { adapt, gather, join, print, settle, share, vertex } from './passes';
+import { adapt, gather, join, print, ripple, settle, share, vertex } from './passes';
 import { COLUMNS, paths, scene, SLOTS } from './scene';
 import { hint } from './hint';
 import { type Snow, TROD } from './snow';
@@ -41,7 +41,7 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
   await new Promise((done) => setTimeout(done, 60)); // so that it is seen
   type All = Awaited<ReturnType<typeof programs>>;
   type One = All[number];
-  const [place, walk, rest, recall, spread, whole, widen, show] = (await programs(gl, vertex, [scene, paths, settle, gather, share, join, adapt, print])) as [One, One, One, One, One, One, One, One];
+  const [place, walk, rest, recall, spread, whole, widen, show, soothe] = (await programs(gl, vertex, [scene, paths, settle, gather, share, join, adapt, print, ripple])) as [One, One, One, One, One, One, One, One, One];
   let [pupil, pupil0] = [target(gl, 1, 1), target(gl, 1, 1)];
   gl.bindVertexArray(gl.createVertexArray());
   const grainOf = noise(gl);
@@ -170,8 +170,8 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
     now = target(gl, w, h);
     then = target(gl, w, h);
     mixed = target(gl, w, h);
-    seen = target(gl, w, h, 3);
-    seen0 = target(gl, w, h, 3);
+    seen = target(gl, w, h, 4);
+    seen0 = target(gl, w, h, 4);
     known = target(gl, w, h);
     known0 = target(gl, w, h);
     spare = target(gl, w, h);
@@ -492,7 +492,7 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
       gl.bindTexture(gl.TEXTURE_2D, null);
     }
     cast(place, seen);
-    seen.textures.forEach((texture, i) => {
+    seen.textures.slice(0, 3).forEach((texture, i) => {
       gl.activeTexture(gl.TEXTURE1 + i);
       gl.bindTexture(gl.TEXTURE_2D, texture);
     });
@@ -527,7 +527,14 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
       pass(spread, into, { uNow: light.texture, ...found }, step);
       [light, other_] = [into, light === known ? now : light];
     }
-    pass(whole, now, { uNow: light.texture, ...found }); // an odd number of steps: it ended in the spare one
+    // The same for what is seen in water, in the two targets that are free now
+    let onIt = seen.textures[0];
+    const free = { uDeep: seen.textures[0], uThere: seen.textures[3] };
+    for (const [step, into] of [[1, now], [2, mixed], [4, now], [7, mixed]] as const) {
+      pass(soothe, into, { uNow: onIt, ...free }, step);
+      onIt = into.texture;
+    }
+    pass(whole, now, { uNow: light.texture, ...found, uThere: seen.textures[3], uOnIt: onIt }); // an odd number of steps: it ended in the spare one
     [seen, seen0, known, known0] = [seen0, seen, known0, known];
 
     gl.activeTexture(gl.TEXTURE0);

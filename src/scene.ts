@@ -18,8 +18,9 @@ uniform sampler2D uDeep, uSkin, uOwn;
 uniform ivec2 uPart;
 vec3 known; // the normal, as the other pass found it
 #else
-layout(location = 0) out vec4 oLight; // how far it is, in the alpha
+layout(location = 0) out vec4 oLight; // what lights the things seen in water or glass; how far it is, in the alpha
 layout(location = 1) out vec4 oSkin;  // what the surface makes of light
+layout(location = 3) out vec4 oThere; // what those make of it: nothing, if there are none
 layout(location = 2) out vec4 oOwn;   // light that is not from a surface being lit; the normal is in the two alphas
 #endif
 
@@ -1324,6 +1325,7 @@ void main() {
   float warm = 0.0;
   float above = 0.35 + 0.9 * smoothstep(-0.5, 0.7, look.y);
   vec3 murk = uSky * vec3(0.014, 0.027, 0.024) + uNear * 0.2;
+  vec3 there = vec3(0), onIt = vec3(0);
   for (int go = ZERO; go < 2; go++) {
     bool first = go == 0;
     if (within) { peep = true; C = -1; enter(0); }
@@ -1337,8 +1339,9 @@ void main() {
     int times = within ? 6 : 1;
     if (far < (first ? FAR - 0.6 : 14.0)) for (int i = ZERO; i < times; i++) { enter(cp); l += shade(p, rd, far, first, k, e, n) / float(times); }
     if (!first) {
-      vec3 back = fogged(e + k * l, min(far, 20.0));
-      if (within) back = back * vec3(1.9, 1.4, 0.9) * (1.0 + 5.0 * uLoose) + vec3(0.02, 0.01, 0.004) * (1.0 - 0.8 * uLoose);
+      vec3 back = fogged(e, min(far, 20.0));
+      onIt = l; there = k * second * exp(-min(far, 20.0) * min(far, 20.0) * 0.0042);
+      if (within) { vec3 lamplit = vec3(1.9, 1.4, 0.9) * (1.0 + 5.0 * uLoose); there *= lamplit; back = back * lamplit + vec3(0.02, 0.01, 0.004) * (1.0 - 0.8 * uLoose); }
       col = mix(col, back, second); skin *= 1.0 - second;
       break;
     }
@@ -1406,9 +1409,9 @@ void main() {
   if (under) {
     float d = min(surface ? tw : t, 24.0);
     vec3 dye = mix(vec3(0.5, 0.95, 0.9), vec3(1.25, 0.95, 0.62), warm), thin = exp(-d * mix(vec3(0.42, 0.2, 0.21), vec3(0.15), warm));
-    skin *= dye * thin;
+    skin *= dye * thin; there *= dye * thin;
     col = mix(murk * 1.1 * above, col * dye, thin);
-  } else if (!sky) { float d = min(reach, 24.0); col = fogged(col, d); skin *= exp(-d * d * 0.0042); }
+  } else if (!sky) { float d = min(reach, 24.0); col = fogged(col, d); skin *= exp(-d * d * 0.0042); there *= exp(-d * d * 0.0042); }
 
   // Air: the light of the windows and the lamps, on dust or on snow
   enter(0);
@@ -1459,7 +1462,9 @@ void main() {
   col += air;
 
   vec2 f = folded(unfolded);
-  oLight = vec4(0, 0, 0, min(t, 30.0) / 32.0);
+  if (any(isnan(onIt)) || any(isinf(onIt))) onIt = vec3(0);
+  oLight = vec4(max(onIt, 0.0), min(t, 30.0) / 32.0);
+  oThere = vec4(there, 1);
   oSkin = vec4(skin, f.x);
   oOwn = vec4(max(col, 0.0), f.y);
 }
