@@ -373,12 +373,12 @@ export class World {
     const wet = this.water - room.base;
     if (wet < 1.5) {
       if (room.what < 5 && room.kind !== 'dacha' && (room.lift > -0.3 || room.shape === 4) && room.form + room.figure + room.branch > 0.15)
-        for (let k = -room.many; k <= room.many; k++) out(room.x, room.z + k * 0.95, 0.52);
+        for (let k = -room.many; k <= room.many; k++) out(room.x, room.z + k * 0.95, room.furn.kind === 7 ? 0.34 : 0.52); // one has to get past, round the table
       const { kind, x: fx, z: fz, turn } = room.furn;
       if (kind === 1) out(fx, fz, 0.5);
       if (kind === 2) for (const k of [-0.7, 0, 0.7]) out(fx + Math.sin(turn) * k, fz + Math.cos(turn) * k, 0.68);
       if (kind === 3) out(fx, fz, 0.78);
-      if (kind === 7) out(fx, clamp(z, fz - 1.75, fz + 1.75), 1.12);
+      if (kind === 7) out(fx, clamp(z, fz - 1.4, fz + 1.4), 1.12);
       if (kind === 8) for (const k of [-0.3, 0.3]) out(fx + Math.cos(turn) * k, fz - Math.sin(turn) * k, 0.62);
       if (kind === 9) out(fx, fz, 0.6);
       if (kind === 10) {
