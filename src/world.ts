@@ -2,7 +2,7 @@
 import { Snow } from './snow';
 import { type Fall, type Heat } from './ice';
 import { clamp, seated, type Mind } from './mind';
-import { beam, type Door, draft, hang, floorAt, inFurniture, kinds, type Kind, opening, pick, placeOf, type Room, sillOf, THICK, topOf, toSun } from './room';
+import { beam, type Door, draft, hang, floorAt, home, inFurniture, kinds, type Kind, opening, pick, placeOf, type Room, sillOf, THICK, topOf, toSun } from './room';
 import { COLUMNS, SLOTS, SPOTS } from './scene';
 
 export type { Room } from './room';
@@ -42,11 +42,12 @@ const cross2 = (a: [number, number], b: [number, number]): number => a[0] * b[1]
 
 const MARGIN = 0.46; // no nearer to a wall than this, but for a door
 // A bed keeps the shape of whoever lay in it, a table those who have left it
+const LATE = 0.92; // in the year
 const remembers = (room: Room): boolean => room.furn.kind === 2 || room.furn.kind === 7;
 
 export class World {
   private clock = 0;
-  private since = 0; // seconds in this room
+  since = 0; // seconds in this room
   thaw = 0;
   here: Room;
   sights: Sight[] = [];
@@ -186,8 +187,12 @@ export class World {
     if (!d || d.to || d.shut) return;
     if (d.flat) return this.paint(from, i);
     const open = from.doors.filter((e) => !e.shut && !e.flat).length;
-    const old = this.past.filter((room) => (open > 2 || room.doors.filter((e) => !e.shut && !e.flat).length > 1) && room !== from && !this.sights.some((s) => s.room === room) && room.doors.every((e) => e.to !== from));
+    const old = this.past.filter((room) => (open > 2 || room.doors.filter((e) => !e.shut && !e.flat).length > 1) && room !== from && !room.home && !this.sights.some((s) => s.room === room) && room.doors.every((e) => e.to !== from));
     let next: Room;
+    if (this.thaw > LATE && !from.home && from.kind !== 'dacha') {
+      next = home();
+      return this.link(from, i, next, pick([0, 1]));
+    }
     // What remembers has to be met again
     const dear = old.filter((room) => room.visited && remembers(room));
     if (this.crossed > 3 && dear.length > 0 && from.kind !== 'dacha' && Math.random() < 0.22) next = this.same(pick(dear));
@@ -553,7 +558,7 @@ export class World {
       }
       const wet = this.levelIn(room) - room.base;
       if (room.ice) this.melt(room, dt, hit, wet, shut, s.depth > 1 ? 0.9 : 0.25);
-      if (room.what < 5 && room.kind !== 'dacha') {
+      if (room.what < 5 && room.kind !== 'dacha' && !room.home) {
         if (on) this.regard(room, dt);
         if (room.what === 1 && wet > 1.2) {
           // The one thing that stays as it was
@@ -714,12 +719,28 @@ export class World {
   }
 
   // A door that nobody has looked at for a while need not lead where it led.
+  // When there is hardly any air left, whichever way one goes leads back to where it began
+  private lead(eye: Point): void {
+    const { here } = this;
+    if (this.thaw < LATE || here.home) return;
+    here.doors.forEach((d, i) => {
+      if (!d.to || d.to.home || d.shut || d.flat || d.side === 4 || d.unseen < 0.6) return;
+      const p = placeOf(here, d);
+      if (Math.hypot(p.x - eye.x, p.z - eye.z) < 1.8 || this.sights.some((o) => o.room === d.to && o.depth < 9)) return;
+      const other = d.to.doors[d.back];
+      if (other?.to === here) other.to = null;
+      d.to = null;
+      this.make(here, i);
+    });
+  }
+
   private unmake(dt: number, eye: Point): void {
     const { dread, seen, unrest } = this.mind;
+    this.lead(eye);
     for (const s of this.sights)
       s.room.doors.forEach((d, i) => {
         d.unseen += dt;
-        if (d.shut || d.flat || !d.to || d.unseen < 5 || d.to === this.here || this.crossed < 1) return;
+        if (d.shut || d.flat || !d.to || d.unseen < 5 || d.to === this.here || d.to.home || this.crossed < 1) return;
         const p = placeOf(s.room, d);
         if (s.depth === 0 && Math.hypot(p.x - eye.x, p.z - eye.z) < 1.8) return;
         if (this.sights.some((o) => o.room === d.to && o.depth < 9)) return;
@@ -735,7 +756,7 @@ export class World {
   // After the eyes have been closed for an instant, not all of it is where it was.
   slip(room: Room): void {
     const { longing, dread, unrest } = this.mind;
-    if (room.what === 5 || room.kind === 'ice' || room.kind === 'dacha') return;
+    if (room.what === 5 || room.home || room.kind === 'ice' || room.kind === 'dacha') return;
     if (!(room.ice && room.ice.left > 0) && room.lift === 0) {
       room.x = clamp(room.x + (Math.random() - 0.5) * 0.5, -room.w + 0.7, room.w - 0.7);
       room.z = clamp(room.z + (Math.random() - 0.5) * 0.8, -room.d + 0.8, room.d - 0.8);

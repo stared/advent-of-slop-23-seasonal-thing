@@ -42,6 +42,7 @@ export type Room = {
   lights: number;
   many: number;
   furn: { kind: number; x: number; z: number; turn: number };
+  home: boolean; // where it began, at the end
   taken: number; // places at the table
   turned: number; // which way the one chair that is left looks
   lamp: { w: number; x: number; y: number; z: number; tv: boolean; flicker: boolean };
@@ -101,6 +102,7 @@ const blank = (kind: Kind): Room => ({
   window: { side: 0, z: 0, y: 1.85, r: 0.78 },
   what: 5, x: 0, z: 0, lift: 0, facing: r() * 6, form: 0, figure: 0, branch: 0, lights: 0, many: 0,
   furn: { kind: 0, x: 0, z: 0, turn: 0 },
+  home: false,
   taken: 0,
   turned: 0.7,
   lamp: { w: 0, x: 0, y: 2.35, z: 0, tv: false, flicker: false },
@@ -445,6 +447,13 @@ export const hang = (room: Room): number => {
 // Where one begins. The first time it is a tree.
 // After a winter, what one looked at the longest is in the ice, and what one stayed near stands by it. Whoever is in there
 // has the light of the tree. If one looked at nothing, there is nothing in it, and somebody has slept here.
+// The room where it began, when all is under water: no ice any more, and the tree is loose and still lit
+export const home = (): Room => {
+  const room = opening(true);
+  Object.assign(room, { home: true, visited: false, ice: null, cold: 0, x: -0.2, z: 0.5, form: 1, figure: 0, branch: 0, lights: 3 });
+  return room;
+};
+
 export const opening = (first: boolean, mind: Mind | null = null): Room => {
   const again = mind !== null && mind.winters > 0;
   const ice = again ? mind.ice : -1;

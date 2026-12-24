@@ -297,7 +297,8 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
       nextBlink = 7 + Math.random() * 9;
     }
     blink -= dt;
-    const ending = drowned > 26;
+    // Not before one has been back, unless one will not go
+    const ending = world.here.home ? drowned > 26 && world.since > 14 : drowned > 60;
     const goal = shut || blink > 0.12 || ending ? 1 : 0;
     lid += (goal - lid) * (1 - Math.exp(-dt * (blink > 0 ? 26 : ending ? 0.8 : goal ? 7 : frame < 400 ? 0.7 : 2.4)));
     if (blink > 0 && lid > 0.9 && !slipped) {
