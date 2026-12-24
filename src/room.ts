@@ -197,6 +197,15 @@ const fillWithIce = (room: Room): void => {
 const things = (mind: Mind, not: number[]): number => pick([0, 1, 2, 3, 4].filter((w) => !not.includes(w) || r() < 0.1 + mind.dread * 0.1)) ?? 5;
 
 // kind; enter: does it have to be reached from above, for stairs
+// Would somebody standing there stand in a chair, a bed or a table?
+export const inFurniture = ({ furn }: Room, x: number, z: number): boolean => {
+  const half = ({ 1: [0.4, 0.4], 2: [0.6, 1.15], 3: [0.65, 0.5], 7: [1.15, 2.05], 8: [0.75, 0.5], 9: [0.5, 0.45], 10: [1.2, 1.3] } as Record<number, [number, number]>)[furn.kind];
+  if (!half) return false;
+  const [c, s] = furn.kind === 7 ? [1, 0] : [Math.cos(furn.turn), Math.sin(furn.turn)];
+  const [a, b] = [x - furn.x, z - furn.z];
+  return Math.abs(a * c - b * s) < half[0] && Math.abs(a * s + b * c) < half[1];
+};
+
 export const draft = (kind: Kind, mind: Mind, thaw: number, lately: number[]): Room => {
   const room = blank(kind);
   const { longing, dread, unrest, stillness, seen } = mind;
@@ -383,7 +392,7 @@ export const draft = (kind: Kind, mind: Mind, thaw: number, lately: number[]): R
     light(0.8);
     if (room.window.side === 0 || r() < 0.4) bulb(0.7);
     room.furn = { kind: 10, x: 0, z: 0, turn: room.window.side !== 0 ? (room.window.side * Math.PI) / 2 : 0 };
-    if (r() < 0.3 + dread) Object.assign(room, { what: 4, figure: 0.95, x: room.window.side * -(room.w - 0.7), z: 0.2 });
+    if (r() < 0.3 + dread) Object.assign(room, { what: 4, figure: 0.95, x: (room.window.side || pick([-1, 1])) * -(room.w - 0.7), z: 0.2 });
   } else if (kind === 'rain') {
     size(2.4, 3.2, 2.6, 3.4, 3.2, 4.2);
     room.skin = pick([3, 2, 0]);

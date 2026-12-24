@@ -2,7 +2,7 @@
 import { Snow } from './snow';
 import { type Fall, type Heat } from './ice';
 import { clamp, seated, type Mind } from './mind';
-import { beam, type Door, draft, hang, floorAt, kinds, type Kind, opening, pick, placeOf, type Room, sillOf, THICK, topOf, toSun } from './room';
+import { beam, type Door, draft, hang, floorAt, inFurniture, kinds, type Kind, opening, pick, placeOf, type Room, sillOf, THICK, topOf, toSun } from './room';
 import { COLUMNS, SLOTS, SPOTS } from './scene';
 
 export type { Room } from './room';
@@ -567,13 +567,13 @@ export class World {
         }
         if (!inView) {
           // Not looked at, it comes a little closer.
-          if (s.depth === 0 && room.lift > -0.3 && !(room.ice && room.ice.left > 0)) {
+          if (s.depth === 0 && room.furn.kind !== 7 && room.lift > -0.3 && !(room.ice && room.ice.left > 0)) {
             const [ax, az] = [eye.x - room.x, eye.z - room.z];
             const far = Math.hypot(ax, az);
             const pace = dt * (dread * (shut ? 0.45 : 0.14) + 0.16 * (1 - this.power));
             if (far > 1.5) {
-              room.x = clamp(room.x + (ax / far) * pace, -room.w + 0.6, room.w - 0.6);
-              room.z = clamp(room.z + (az / far) * pace, -room.d + 0.8, room.d - 0.8);
+              const [x, z] = [clamp(room.x + (ax / far) * pace, -room.w + 0.6, room.w - 0.6), clamp(room.z + (az / far) * pace, -room.d + 0.8, room.d - 0.8)];
+              if (!inFurniture(room, x, z)) [room.x, room.z] = [x, z];
             }
           }
           room.branch = clamp(room.branch + dt * 0.006 * unrest * (room.what === 4 ? 0.4 : 1));
@@ -591,9 +591,9 @@ export class World {
         // Late, and where nobody was looking, there is more than one.
         if (s.depth > 1 && room.shape !== 5 && room.kind !== 'ice' && room.d > 2.4) {
           const crowd = (this.thaw - 0.45) * 2.2 + seen * 0.5 + dread * 0.5 - room.dice * 0.9;
-          if (room.figure > 0.35) room.many = !room.ice && crowd > 0.35 ? (crowd > 0.8 ? 2 : 1) : 0;
+          if (room.figure > 0.35) room.many = !room.ice && room.furn.kind !== 7 && room.furn.kind !== 10 && crowd > 0.35 ? (crowd > 0.8 ? 2 : 1) : 0;
           if (room.many > 0) room.z = clamp(room.z, -room.d + 2.4, room.d - 2.4);
-          const free = [1, 2].findIndex((k) => this.bars(room, k) || this.bars(room, -k)); // how many to each side, before one is in a doorway
+          const free = [1, 2].findIndex((k) => this.bars(room, k) || this.bars(room, -k) || inFurniture(room, room.x, room.z + k * 0.95) || inFurniture(room, room.x, room.z - k * 0.95)); // how many to each side, before one is in a doorway or in a bed
           if (free >= 0) room.many = Math.min(room.many, free);
         }
         // It is always seen from the back.
