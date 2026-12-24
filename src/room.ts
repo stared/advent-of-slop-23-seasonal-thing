@@ -1,7 +1,7 @@
 // Rooms, one at a time: what kinds there are, where their doors are, what stands in them.
 import type { Snow } from './snow';
 import { Ice } from './ice';
-import { clamp, type Mind } from './mind';
+import { clamp, seated, type Mind } from './mind';
 
 export const THICK = 0.16;
 export type Door = {
@@ -42,6 +42,8 @@ export type Room = {
   lights: number;
   many: number;
   furn: { kind: number; x: number; z: number; turn: number };
+  taken: number; // places at the table
+  turned: number; // which way the one chair that is left looks
   lamp: { w: number; x: number; y: number; z: number; tv: boolean; flicker: boolean };
   ice: Ice | null;
   level: number; // water of its own, from its floor
@@ -99,6 +101,8 @@ const blank = (kind: Kind): Room => ({
   window: { side: 0, z: 0, y: 1.85, r: 0.78 },
   what: 5, x: 0, z: 0, lift: 0, facing: r() * 6, form: 0, figure: 0, branch: 0, lights: 0, many: 0,
   furn: { kind: 0, x: 0, z: 0, turn: 0 },
+  taken: 0,
+  turned: 0.7,
   lamp: { w: 0, x: 0, y: 2.35, z: 0, tv: false, flicker: false },
   ice: null, level: -99, weather: 0, puddle: 0, trail: null, snow: null, ghost: null, echo: false, doors: [], dice: r(), known: 0, gone: 0, visited: false, times: 0, away: false,
 });
@@ -356,6 +360,7 @@ export const draft = (kind: Kind, mind: Mind, thaw: number, lately: number[]): R
     for (const side of [2, 3]) room.doors.push(door(side, pick([-1, 1]) * (room.w - 0.95)));
     light(0.6, 0.7);
     room.furn = { kind: 7, x: 0, z: 0, turn: 0 };
+    room.taken = seated(mind, thaw);
     bulb(0.8, 0, 0, 1.75);
     if (r() < longing + dread) Object.assign(room, { what: 4, figure: 0.95, x: 0, z: 2.35 });
     room.cold = cold * 0.4;

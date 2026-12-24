@@ -1,7 +1,7 @@
 // The rooms together: what is behind which door, what becomes of it, and what of it can be seen.
 import { Snow } from './snow';
 import { type Fall, type Heat } from './ice';
-import { clamp, type Mind } from './mind';
+import { clamp, seated, type Mind } from './mind';
 import { beam, type Door, draft, hang, floorAt, kinds, type Kind, opening, pick, placeOf, type Room, sillOf, THICK, topOf, toSun } from './room';
 import { COLUMNS, SLOTS, SPOTS } from './scene';
 
@@ -61,6 +61,7 @@ export class World {
   private past: Room[] = [];
   private kindsLately: Kind[] = ['plain'];
   private whatsLately: number[] = [];
+  private sat = 0; // when one was last at the table, in doors
   private tide = 0; // the height the water is reckoned from
 
   constructor(private mind: Mind, first: boolean) {
@@ -100,7 +101,7 @@ export class World {
       dacha: 0.3 + 0.8 * stillness + 0.8 * longing,
       chairs: 0.4 + 0.8 * dread + 0.4 * unrest,
       pool: 0.45 + 0.8 * t + 0.6 * stillness,
-      table: 0.3 + 1.8 * longing,
+      table: 0.3 + 1.8 * longing + clamp((this.crossed - this.sat - 4) / 3, 0, 4), // one always comes back to the table
       rain: 0.3 + 1.2 * longing + 0.8 * t,
       cell: 0.2 + 1.2 * dread + 0.8 * unrest,
     };
@@ -458,6 +459,7 @@ export class World {
   private preceded = false; // once
   private enter(room: Room): void {
     const old = this.here;
+    if (old.furn.kind === 7 && this.since > 2) this.mind.places = Math.min(9, this.mind.places + (this.mind.places < 4 ? 2 : 3)); // in Poland one lays a place for whoever may come
     this.past = [old, ...this.past.filter((p) => p !== old && p !== room)].filter((p, n) => n < 9 || (n < 24 && p.visited && remembers(p)));
     this.here = room;
     if (room.kind === 'snow' && !room.visited && !room.snow && !this.preceded && this.thaw > 0.12 && this.crossed > 3 && this.levelIn(room) < room.base) {
@@ -470,6 +472,7 @@ export class World {
       }
     }
     room.visited = true;
+    if (room.furn.kind === 7) this.sat = this.crossed;
     this.crossed++;
     this.since = 0;
     this.grow();
@@ -540,6 +543,14 @@ export class World {
       room.gone = s.depth === 9 || shut ? room.gone + dt : 0;
       if (room.gone === 0) room.away = false;
       else if (room.gone > 5 && room.visited && !room.away) Object.assign(room, { away: true, times: room.times + 1 });
+      if (room.furn.kind === 7) {
+        if (room.gone > 1) room.taken = seated(this.mind, this.thaw);
+        // The one chair that is left looks to where one was when one last looked away
+        const [ax, az] = [eye.x - 1.08, eye.z - 0.72];
+        const ahead = -(ax * gaze[0] + az * gaze[2]) / Math.max(0.1, Math.hypot(ax, az));
+        if (room.taken < 9) room.turned = 0.7;
+        else if (s.depth === 0 && (shut || ahead < 0.2)) room.turned = (3 * Math.PI - Math.atan2(az, ax)) % (2 * Math.PI);
+      }
       const wet = this.levelIn(room) - room.base;
       if (room.ice) this.melt(room, dt, hit, wet, shut, s.depth > 1 ? 0.9 : 0.25);
       if (room.what < 5 && room.kind !== 'dacha') {
@@ -763,6 +774,7 @@ export class World {
     this.stays.fill(0);
     this.here = opening(false, this.mind);
     this.tide = 0;
+    this.sat = 0;
     this.whatsLately = [this.here.what];
     for (const spot of this.spots) Object.assign(spot, { room: null, w: 0 });
     this.grow();
@@ -779,7 +791,7 @@ export class World {
       set(2, room.window.side, room.window.z, room.window.y, room.window.r);
       set(3, room.x, room.z, room.facing, room.what);
       set(4, room.form, room.figure, room.branch, room.lights);
-      set(5, room.furn.kind === 8 ? 8 : room.furn.kind + (room.furn.kind > 0 ? 0.1 * Math.min(room.times, 4) : 0), room.furn.x, room.furn.z, room.furn.turn);
+      set(5, room.furn.kind === 8 ? 8 : room.furn.kind + (room.furn.kind > 0 ? 0.1 * Math.min(room.times, 4) : 0), room.furn.x, room.furn.z, room.furn.kind === 7 ? room.taken + ((room.turned / (2 * Math.PI)) % 1) * 0.99 : room.furn.turn);
       set(6, room.lamp.w * dim * Math.max(this.power, 0.055), /* the wire still glows */ room.lamp.x, room.lamp.y, room.lamp.z);
       set(7, room.ice?.x ?? 0, room.ice?.z ?? 0, room.ice && room.ice.left > 0 ? room.ice.s : 0, k);
       set(8, room.many, room.seed, room.base + room.level, room.param);

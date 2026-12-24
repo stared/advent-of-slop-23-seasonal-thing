@@ -327,6 +327,7 @@ const start = async (gl: WebGL2RenderingContext): Promise<void> => {
     if (ending && lid > 0.985 && drowned > 33) {
       drowned = 0;
       mind.winters++;
+      if (mind.places > 8) mind.places = 0;
       mind.seen *= 0.6;
       world.freeze();
       Object.assign(eye, { x: 0, z: -2.4, vx: 0, vz: 0 });

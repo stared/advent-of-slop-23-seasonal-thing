@@ -334,17 +334,50 @@ float chair(vec3 p) {
   return min(d, box(p - vec3(0, 0.68, -0.225), vec3(0.18, 0.025, 0.01)));
 }
 
+float sat, bun, wool; // set by furniture(): how far it is to somebody at the table; below zero where that is hair, or a scarf
+float sitter(vec3 p, float h) {
+  p /= 1.0 - 0.24 * step(0.78, h); // some are smaller
+  float up = clamp((p.y - 0.5) / 0.7, 0.0, 1.0);
+  p.z -= (0.04 + 0.12 * h) * up * up;
+  p.x -= (fract(h * 7.0) - 0.5) * 0.14 * up * up;
+  p.y += p.x * (fract(h * 13.0) - 0.5) * 0.25 * up; // one shoulder lower
+  vec3 q = vec3(abs(p.x), p.yz);
+  vec4 cloth = tex(vec3(p.x * 1.5, p.y * 0.3, p.z * 1.5) + h * 3.0), strand = tex(vec3(p.x * 5.0, p.y * 0.4, p.z * 5.0) + h);
+  float fold = (cloth.x - 0.5) * mix(0.17, 0.08, up) + (strand.y - 0.5) * 0.025;
+  // A heavy winter coat, kept on
+  float d = length(vec3(p.x * 0.8, p.y - clamp(p.y, 0.5, 1.0), p.z + 0.05)) - mix(0.2, 0.145, up) - fold;
+  d = smin(d, length((p - vec3(0, 0.98, -0.1)) * vec3(0.75, 0.7, 1.0)) - 0.13 - fold * 0.4, 0.09); // the back is round
+  d = smin(d, rod(q, vec3(0, 1.1, -0.03), vec3(0.16, 1.05, -0.02), 0.075), 0.1);
+  d = smin(d, rod(q, vec3(0.07, 0.54, 0.0), vec3(0.11, 0.53, 0.3), 0.1) - fold * 0.7, 0.09);
+  d = smin(d, length(vec3(q.x * 0.7, p.y - clamp(p.y, 0.26, 0.5), p.z - 0.02)) - 0.17 - fold, 0.07); // and it hangs from the seat
+  float arm = rod(q, vec3(0.2, 1.02, 0.0), vec3(0.255, 0.8, 0.1), 0.062) - fold * 0.4;
+  arm = smin(arm, rod(q, vec3(0.255, 0.8, 0.1), vec3(0.14, 0.815, 0.28), 0.052) - fold * 0.4, 0.05);
+  arm = smin(arm, rod(q, vec3(0.13, 0.8, 0.3), vec3(0.1, 0.795, 0.38), 0.022), 0.02);
+  d = smin(d, arm, 0.04);
+  d = min(d, rod(q, vec3(0.1, 0.45, 0.3), vec3(0.1, 0.05, 0.27), 0.05));
+  d += 0.02 * smoothstep(0.016, 0.0, abs(p.x - 0.035 - 0.25 * max(p.y - 0.95, 0.0))) * smoothstep(0.0, 0.05, p.z); // buttoned up
+  vec3 e = p - vec3(0, 1.115 + 0.25 * p.z, 0.0);
+  float scarf = length(vec2(length(e.xz * vec2(0.9, 1.0)) - 0.095, e.y * 0.75)) - 0.043 - (strand.z - 0.5) * 0.03;
+  scarf = min(scarf, rod(p, vec3(-0.06, 1.07, 0.12), vec3(-0.075, 0.86, 0.16), 0.04) - (strand.z - 0.5) * 0.03);
+  // The head is bent over the plate, and the hair falls with it
+  float head = length((p - vec3(0, 1.265, 0.09)) * vec3(1.08, 0.86, 0.9)) - 0.1;
+  float low = mix(0.98, 1.16, fract(h * 5.0)), fall = clamp((1.3 - p.y) / (1.3 - low), 0.0, 1.0);
+  head = smin(head, length(vec3(p.x * 0.88, p.y - clamp(p.y, low, 1.28), (p.z - mix(0.05, -0.05, fall)) * 1.3)) - mix(0.1, 0.125, fall) * (1.0 - 0.4 * smoothstep(0.75, 1.0, fall)), 0.05);
+  head -= (strand.x - 0.5) * 0.06 + (cloth.y - 0.5) * 0.03;
+  bun = head - min(d, scarf); wool = scarf - d;
+  return smin(min(d, scarf), head, 0.02) * 0.7;
+}
 float linen; // set by furniture(): below zero where it is cloth or china
 float hollow; // and on a bed, how far it is to where somebody has lain
 float furniture(vec3 p) {
-  linen = hollow = 1.0;
+  linen = hollow = 1.0; sat = 9.0;
   float kind = FURN.x;
   if (kind < 0.5) return 9.0;
   float l = peep ? 0.0 : uLoose, times = fract(kind + 0.02) * 10.0; // how often one has come back to it
   kind = floor(kind + 0.02);
   p -= vec3(FURN.y, MORE.w, FURN.z); // in snow it stands on the snow
   if (kind > 3.5 && kind < 6.5) { p.y = H - p.y; kind -= 3.0; } // on the ceiling, as if it had always been there
-  vec2 size = kind < 1.5 ? vec2(0.42, 1.1) : kind < 2.5 ? vec2(1.2, 1.1) : kind < 3.5 ? vec2(0.68, 1.0) : kind < 7.5 ? vec2(2.6, 1.1) : kind < 8.5 ? vec2(0.85, 2.2) : kind < 9.5 ? vec2(0.6, 1.2) : vec2(2.1, 1.1);
+  vec2 size = kind < 1.5 ? vec2(0.42, 1.1) : kind < 2.5 ? vec2(1.2, 1.1) : kind < 3.5 ? vec2(0.68, 1.0) : kind < 7.5 ? vec2(2.6, 1.45) : kind < 8.5 ? vec2(0.85, 2.2) : kind < 9.5 ? vec2(0.6, 1.2) : vec2(2.1, 1.1);
   vec2 off = vec2(length(p.xz) - size.x - l * 0.8, p.y - size.y - l * 1.7);
   float b = length(max(off, 0.0));
   if (b > 0.2) return b;
@@ -354,7 +387,7 @@ float furniture(vec3 p) {
   p.y -= l * (0.9 + 0.3 * sin(when));
   p.xy *= rot(l * (0.5 + 0.3 * sin(when * 0.7)));
   p.yz *= rot(l * 0.5 * cos(when * 0.6));
-  p.xz *= rot(FURN.w);
+  if (kind != 7.0) p.xz *= rot(FURN.w);
   if (kind < 1.5 || kind > 9.5) { // chairs, all one way, but one
     vec2 near = p.xz / vec2(0.82, 0.95), mine = round(near), next = mine + sign(near - mine);
     float all = 9.0, then_ = when;
@@ -415,22 +448,30 @@ float furniture(vec3 p) {
     float over = box(p - vec3(0, 0.6, 0), vec3(0.52, 0.15, 1.9));
     float wave = 0.02 * sin(p.z * 9.0 + p.x * 7.0) * smoothstep(0.7, 0.45, p.y);
     float cloth = max(box(p - vec3(0, 0.62, 0), vec3(0.5 + wave, 0.14, 1.88)) - 0.012, -box(p - vec3(0, 0.55, 0), vec3(0.485 + wave, 0.19, 1.865)));
-    linen = min(cloth, max(length((q - vec3(0.32, 0.82, 0)) * vec3(1, 3.0, 1)) - 0.12, q.y - 0.795) * 0.4);
-    linen = min(linen, rod(q, vec3(0.16, 0.77, 0.14), vec3(0.16, 0.87, 0.14), 0.026));
+    vec3 e = q - vec3(0.33, 0.775, 0);
+    float wide = length(e.xz);
+    linen = min(cloth, max(abs(e.y - 0.004) - 0.005, wide - 0.105) - 0.002); // a plate with a rim
+    linen = min(linen, length(vec2(wide - 0.112, e.y - 0.012)) - 0.007);
+    e = q - vec3(0.17, 0.82, 0.15);
+    wide = length(e.xz) - 0.03 - 0.06 * e.y; // a glass, wider at the top, with nothing in it
+    linen = min(linen, max(max(wide, abs(e.y) - 0.05), -max(wide + 0.005, -0.038 - e.y)) * 0.8);
     float d = min(linen, rod(vec3(q.x, p.y, abs(p.z)), vec3(0.4, 0, 1.7), vec3(0.4, 0.74, 1.7), 0.03));
     vec3 s = vec3(q.x - 0.74, q.y, q.z);
     // One of them has been pushed back
-    if (p.x > 0.0 && row_ == 1.0) s.z = abs(s.z) - 0.72;
+    float place = (row_ + 2.0) * 2.0 + float(p.x > 0.0), side = s.z < 0.0 ? -1.0 : 1.0;
+    if (place == 7.0) { s.z -= side * 0.72; place += side * 2.0; }
+    // Nobody has been seen sitting down. That one is the last that is left
+    float taken = floor(FURN.w), after = mod((place - 7.0) * 3.0 + 39.0, 10.0);
     // Each time, one more has been left
-    float place = (row_ + 2.0) * 2.0 + float(p.x > 0.0);
-    if (place < times * 2.0 - 1.5 || l > 0.05) { s.x -= 0.24; s.xz *= rot(0.35 * (hash(place + SEED) - 0.4)); }
+    if (after >= taken && (place < times * 2.0 - 1.5 || l > 0.05)) { s.x -= 0.24; s.xz *= rot(0.35 * (hash(place + SEED) - 0.4)); }
     float ends = 9.0;
+    if (after < taken) sat = sitter(vec3(s.z, s.y, 0.02 - s.x), hash(place * 1.7 + SEED));
     for (int i = ZERO; i < (p.x > 0.0 ? 2 : 1); i++) {
       vec3 o = s;
-      if (i == 1) { o = vec3(p.x - 1.08, p.y, p.z - 0.72); o.xz *= rot(0.7); }
+      if (i == 1) { o = vec3(p.x - 1.08, p.y, p.z - 0.72); o.xz *= rot(fract(FURN.w) / 0.99 * 6.2832); }
       ends = min(ends, chair(vec3(o.z, o.y, -o.x)));
     }
-    return min(d, ends * 0.9);
+    return min(min(d, sat), ends * 0.9);
   }
   if (kind < 8.5) { // a wardrobe, not quite shut
     vec3 q = p - vec3(0, 1.05, 0);
@@ -1121,7 +1162,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
   float lights = tip, own_ = me;
   pane = !peep && THING.w == 1.0 && lights < 0.004 && dT < 0.02 && MANY < 0.5 && FORM.x > 0.2 && FORM.y < 0.3;
   amber = THING.w == 1.0 && dT < 0.02 ? exp(-max(lights, 0.0) * 28.0) : 0.0;
-  float dI = iceBlock(q), dF = furniture(q), cloth = linen < dF * 1.15 + 0.003 ? 0.0 : 1.0, bed = hollow, dR = shell(q), dX = fittings(q);
+  float dI = iceBlock(q), dF = furniture(q), cloth = linen < dF * 1.15 + 0.003 ? 0.0 : 1.0, bed = hollow, coat = sat, bun_ = bun, wool_ = wool, dR = shell(q), dX = fittings(q);
   vec3 s = q + SEED * 3.0;
   vec4 n1 = tex(SKEW * s * 0.31), n2 = tex(SKEW * s.yzx * 1.1);
   vec3 alb; float gloss = 0.15;
@@ -1159,6 +1200,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
     if (SHAPE == 5.0 && cloth < 0.012 && FURN.x < 2.5) alb = mix(alb, vec3(0.6, 0.66, 0.7), smoothstep(0.3, 0.8, n.y) * (1.0 - uThaw) * smoothstep(-0.02, 0.07, bed));
     if (cloth < 0.012) alb *= mix(vec3(0.34, 0.38, 0.46), vec3(1), smoothstep(-0.07, 0.06, bed)); // little light gets down there
     if (FURN.x == 8.0 && cloth < 0.012) alb = vec3(0.07, 0.065, 0.06);
+    if (coat < dF * 1.15 + 0.003) { alb = mix(mix(vec3(0.011, 0.014, 0.02), hash(floor(q.z / 0.72 + 0.5) + SEED) < 0.35 ? vec3(0.1, 0.013, 0.011) : vec3(0.075, 0.08, 0.085), smoothstep(0.004, -0.004, wool_)), vec3(0.012, 0.008, 0.006), smoothstep(0.012, -0.012, bun_)); cloth = 1.0; }
     alb *= 0.5 + n2.y; gloss = 0.3;
     if (MORE.x > 0.5) { // the glass of the television
       vec3 e = q - vec3(FURN.y, 0, FURN.z);
