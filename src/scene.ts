@@ -1412,8 +1412,8 @@ void main() {
 
   // Air: the light of the windows and the lamps, on dust or on snow
   enter(0);
-  vec3 air = vec3(0), mote = vec3(0), pp = uCam, rr = look;
-  float sum = 0.0, len = min(reach, 13.0), dt = len / 13.0; int cm = 0;
+  vec3 air = vec3(0), pp = uCam, rr = look, motes[13];
+  float sum = 0.0, len = min(reach, 13.0), dt = len / 13.0, sums[13]; int in_[13];
   float gone = 0.0, step_ = dt * seed;
   for (int i = 0; i < 13; i++) {
     walk(pp, rr, step_);
@@ -1423,12 +1423,18 @@ void main() {
     if (SHAPE != 5.0) {
       float w = beam(q) * m * 0.12 * dt * exp(-gone * 0.09) * smoothstep(0.0, 2.2, gone); // not on the eye itself
       sum += w;
-      if (w > 0.0 && rnd() * sum < w) { mote = q; cm = C; }
     }
+    sums[i] = sum; motes[i] = q; in_[i] = C;
     if (LAMP.x > 0.01) { vec3 e = q - LAMP.yzw; air += lampColour() * LAMP.x * 0.012 * dt / (0.012 + dot(e, e) * (1.0 + dot(e, e))); }
   }
+  // Which part of a shaft is asked if the sun gets there goes round evenly, among neighbours and in time; by chance, it leaves black dots
+  float pick = sum * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + mod(uFrame, 512.0) * 0.61803399);
   sum /= 1.0 + 5.0 * sum; // from within, a shaft of light is not a wall of it
-  if (sum > 0.002) { enter(cm); air += uSky * sum * visible(mote, sunDir(), 9.0, true); }
+  if (sum > 0.002) {
+    int i = 0;
+    for (; i < 12; i++) if (sums[i] > pick) break;
+    enter(in_[i]); air += uSky * sum * visible(motes[i], sunDir(), 9.0, true);
+  }
   enter(0);
   pp = uCam; rr = look; gone = 0.0;
   for (int i = 0; i < 9; i++) {

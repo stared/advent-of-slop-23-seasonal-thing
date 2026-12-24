@@ -128,9 +128,9 @@ void main() {
   vec2 uv0 = was.xy / max(was.z, 0.01) * uZoom * uRes.y / uRes + 0.5;
   float keep = was.z > 0.01 && all(lessThan(abs(uv0 - 0.5), vec2(0.5))) ? uKeep : 0.0;
   vec3 lo = vec3(1e3), hi = vec3(0);
-  for (int i = 0; i < 4; i++) {
-    vec2 o = vec2(i == 0 ? 1 : i == 1 ? -1 : 0, i == 2 ? 1 : i == 3 ? -1 : 0);
-    vec3 s = textureLod(uNow, uv + o / uRes, 0.0).rgb;
+  for (int i = 0; i < 9; i++) { // all around, as the beams in the air are asked in turn by the pixels of such a square
+    if (i == 4) continue;
+    vec3 s = textureLod(uNow, uv + vec2(i % 3 - 1, i / 3 - 1) / uRes, 0.0).rgb;
     lo = min(lo, s); hi = max(hi, s);
   }
   // A single bright point among dark ones is chance, not light
