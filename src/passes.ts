@@ -15,9 +15,11 @@ uniform vec3 uCam, uCam0;
 uniform mat3 uLook, uLook0;
 uniform float uZoom;
 uniform vec2 uRes;
+// What went wrong on the way is dark, or it would never go away
+vec3 lightAt(ivec2 p) { vec3 c = texelFetch(uNow, p, 0).rgb; return any(isnan(c)) || any(isinf(c)) ? vec3(0) : c; }
 void main() {
   ivec2 at = ivec2(gl_FragCoord.xy);
-  vec4 now = vec4(texelFetch(uNow, min(at / ivec2(3, 2), textureSize(uNow, 0) - 1), 0).rgb, texelFetch(uDeep, at, 0).a);
+  vec4 now = vec4(lightAt(min(at / ivec2(3, 2), textureSize(uNow, 0) - 1)), texelFetch(uDeep, at, 0).a);
   bool mine = all(equal(at % ivec2(3, 2), uPart));
   vec3 p = uCam + uLook * normalize(vec3((gl_FragCoord.xy - 0.5 * uRes) / uRes.y, uZoom)) * now.a * 32.0 - uCam0;
   vec3 was = p * uLook0;
@@ -48,7 +50,7 @@ void main() {
       ivec2 o = ivec2(i & 1, i >> 1), r = b + o, q = r * ivec2(3, 2) + uPart;
       if (any(lessThan(r, ivec2(0))) || any(greaterThanEqual(r, end)) || any(greaterThanEqual(q, ivec2(uRes)))) continue;
       if (abs(texelFetch(uDeep, q, 0).a - now.a) > 0.05 * now.a) continue;
-      all_ += vec4(texelFetch(uNow, r, 0).rgb, 1) * (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
+      all_ += vec4(lightAt(r), 1) * (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
     }
     if (all_.a > 0.05) c = all_.rgb / all_.a;
   }
@@ -107,10 +109,11 @@ uniform sampler2D uNow, uDeep, uThere;
 uniform float uStep;
 uniform vec2 uRes;
 float lum(vec3 c) { return dot(c, vec3(0.3, 0.55, 0.15)); }
+vec3 lightAt(ivec2 p) { vec3 c = texelFetch(uNow, p, 0).rgb; return any(isnan(c)) || any(isinf(c)) ? vec3(0) : c; }
 bool seen(ivec2 p) { return lum(texelFetch(uThere, p, 0).rgb) > 1e-4; }
 void main() {
   ivec2 at = ivec2(gl_FragCoord.xy);
-  vec3 me = texelFetch(uNow, at, 0).rgb;
+  vec3 me = lightAt(at);
   frag = vec4(me, 1);
   if (!seen(at)) return;
   float far = texelFetch(uDeep, at, 0).a, l = lum(me), w = 1.0;
@@ -118,7 +121,7 @@ void main() {
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
     ivec2 q = at + ivec2(x, y) * int(uStep);
     if ((x == 0 && y == 0) || any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(uRes))) || !seen(q)) continue;
-    vec3 c = texelFetch(uNow, q, 0).rgb;
+    vec3 c = lightAt(q);
     float lc = lum(c), k = (x == 0 || y == 0 ? 0.6 : 0.36) * exp(-abs(texelFetch(uDeep, q, 0).a - far) / (0.03 * far + 1e-4) / uStep);
     k *= exp(-abs(lc - l) / ((uStep < 3.0 ? 4.0 : 1.5) * (0.5 * (l + lc) + 0.004)));
     sum += c * k; w += k;

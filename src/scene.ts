@@ -1306,7 +1306,7 @@ void main() {
   known = normalize(known);
   known.xz = quarter(known.xz, TURNED);
   vec3 light = shade(p, rd, t, true, a, b, n);
-  if (!any(isnan(light)) && !any(isinf(light))) oLight.rgb = max(light, 0.0);
+  oLight.rgb = max(light, 0.0); // if it is a number at all is asked in the next pass: asked here, it doubles the time for a picture
 }
 #else
 void main() {
@@ -1462,7 +1462,7 @@ void main() {
   col += air;
 
   vec2 f = folded(unfolded);
-  if (any(isnan(onIt)) || any(isinf(onIt))) onIt = vec3(0);
+  // As above, whether these are numbers is asked later
   oLight = vec4(max(onIt, 0.0), min(t, 30.0) / 32.0);
   oThere = vec4(there, 1);
   oSkin = vec4(skin, f.x);
