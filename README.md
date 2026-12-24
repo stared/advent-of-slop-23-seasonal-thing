@@ -19,7 +19,8 @@ cell of a block: sun, lamps, water and the gaze take it away where they reach it
 one looks and walks (staying, turning away, rushing) decides which rooms come next and what becomes of what is in them.
 Nothing says so.
 
-Some rooms are met again and remember it. It all goes under in the end, and then it is winter.
+Some rooms are met again and remember it. At the end all doors lead to the same place. It goes under, and then it is
+winter.
 
 ## Sources
 
@@ -35,10 +36,11 @@ in a Bathtub. Their trailers were watched for pacing, light and colour; nothing 
 Claude Opus 5.6 in Claude Code, from a short brief: a first version in about an hour, then a much longer rework of the
 controls, the light, the ice and the plan of rooms, after the first person to walk in got stuck. Between rounds other
 agents, with no part in the making, looked at screenshots and said what was weak. Small programs walk through the rooms
-before every push, to find the places where one would get stuck. Nobody but programs has checked the sound.
+before every push, to find the places where one would get stuck. Nobody but programs has checked the sound. It was
+tried in Chrome's and in Safari's engine on a Mac, not on a real phone.
 
-Tokens, everything together, reviewers included: about 600 thousand written, 2.6 million read, and 56 million read again
-from cache.
+Tokens, everything together, reviewers included: about 850 thousand written, 3.9 million read, and 100 million read
+again from cache.
 
 ## Running it
 
