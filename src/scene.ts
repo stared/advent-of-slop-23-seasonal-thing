@@ -200,10 +200,10 @@ float figure(vec3 p, float g, float wrong) {
   d = smin(d, arm, 0.035);
   d = smin(d, rod(p, vec3(0, 1.3, 0), vec3(0.012, 1.48, 0.1), 0.066), 0.05);
   float h = length((p - vec3(0.012, 1.505, 0.125)) * vec3(1.08, 0.86, 0.9)) - 0.098;
-  vec3 b = p - vec3(0.0, 0.0, 0.02 - 0.1 * clamp((1.5 - p.y) * 3.0, 0.0, 1.0));
+  vec3 b = p - vec3(0.008, 0.0, 0.085 - 0.165 * smoothstep(1.56, 1.16, p.y)); // from the crown of the head, not from behind it
   float fall = clamp((1.56 - b.y) / 0.52, 0.0, 1.0);  // it hangs down the back
-  float hang = length(vec3(b.x * 0.9, b.y - clamp(b.y, 1.04, 1.52), b.z * 1.5)) - mix(0.088, 0.115, fall) * (1.0 - 0.45 * smoothstep(0.7, 1.0, fall));
-  h = smin(h, hang, 0.05) - (strand.x - 0.5) * 0.045 - (cloth.y - 0.5) * 0.03;
+  float hang = length(vec3(b.x * 0.9, b.y - clamp(b.y, 1.04, 1.47), b.z * 1.35)) - mix(0.096, 0.115, fall) * (1.0 - 0.45 * smoothstep(0.7, 1.0, fall));
+  h = smin(h, hang, 0.1) - (strand.x - 0.5) * 0.02 * (1.0 + fall) - (cloth.y - 0.5) * 0.03 * fall;
   hair = h - d;
   d = smin(d, h, 0.025);
   return d * 0.72 + (1.0 - g) * (1.0 - g) * 0.085;
@@ -1176,7 +1176,7 @@ vec3 shade(vec3 p, vec3 rd, float t, bool full, out vec3 skin, out vec3 own, out
   } else if (dT < dF && dT < near) {
     alb = mix(vec3(0.035, 0.04, 0.032), mix(vec3(0.015, 0.0135, 0.0125), vec3(0.007, 0.006, 0.0055), isHair), FORM.y);
     alb = mix(alb, vec3(0.12, 0.05, 0.045), FORM.z * 0.7) * (0.5 + n2.x);
-    if (THING.w == 1.0 || THING.w == 3.0) alb = mix(alb, vec3(0.2, 0.17, 0.13) * (0.4 + n2.y), (1.0 - FORM.y) * FORM.x); // painted wood
+    if (THING.w == 1.0 || THING.w == 3.0) alb = mix(alb, vec3(0.2, 0.17, 0.13) * (0.4 + n2.y), (1.0 - FORM.y) * FORM.x * (THING.w == 1.0 ? smoothstep(1.35, 1.15, (q.y - MORE.z) / max(FORM.x, 0.1)) : 1.0)); // painted wood, but not whoever comes out of it
     if (THING.w == 1.0 && FORM.y < 0.6) { // boards, and years of weather on them
       float g = 1.25 * FORM.x, wide = 0.13 * max(1.0, 0.42 * g);
       vec3 a = q - vec3(THING.x, MORE.z, THING.y);
