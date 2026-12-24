@@ -39,7 +39,7 @@ agents, with no part in the making, looked at screenshots and said what was weak
 before every push, to find the places where one would get stuck. Nobody but programs has checked the sound. It was
 tried in Chrome's and in Safari's engine on a Mac, not on a real phone.
 
-Tokens, everything together, reviewers included: about 850 thousand written, 3.9 million read, and 100 million read
+Tokens, everything together, reviewers included: about 900 thousand written, 4 million read, and 105 million read
 again from cache.
 
 ## Running it
