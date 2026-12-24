@@ -1459,8 +1459,11 @@ void main() {
   enter(0);
   vec3 air = vec3(0), pp = uCam, rr = look, motes[13];
   float sum = 0.0, len = min(reach, 13.0), sums[13]; int in_[13];
-  // Evenly among neighbours and in time; by chance, it leaves black dots
-  float even = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + mod(uFrame, 512.0) * 0.61803399);
+  // Evenly among each nine neighbours and in time: by chance alone it leaves black dots, and in the same order everywhere it leaves stripes
+  vec2 nine = floor(gl_FragCoord.xy / 3.0), in9 = floor(gl_FragCoord.xy) - nine * 3.0;
+  float deal = hash(dot(nine, vec2(1.0, 317.0))), turn_ = floor(deal * 6.0);
+  float card = mod((in9.x + 3.0 * in9.y) * (turn_ < 3.0 ? turn_ * 1.0 + (turn_ == 2.0 ? 2.0 : 1.0) : turn_ < 5.0 ? turn_ + (turn_ == 3.0 ? 2.0 : 3.0) : 8.0) + floor(fract(deal * 77.0) * 9.0), 9.0);
+  float even = fract((card + 0.5) / 9.0 + mod(uFrame, 512.0) * 0.61803399);
   float gone = 0.0;
   for (int i = 0; i < 13; i++) {
     // Closer together near the eye: through a door one sees far, and a shaft on this side of it must not fall between two steps
