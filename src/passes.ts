@@ -226,7 +226,7 @@ void main() {
   // The eye gets used to the dark, slowly and not wholly
   float eye = texelFetch(uEye, ivec2(0), 0).r;
   c *= eye;
-  c = c * c / (c + mix(0.13, 0.05, smoothstep(3.0, 9.0, eye))); // the dark stays dark, but where there is nothing else one begins to see in it
+  c = c * c / (c + mix(0.13, 0.05, smoothstep(3.0, 9.0, eye)) * mix(1.0, 0.3, smoothstep(10.0, 30.0, eye))); // the dark stays dark, but where there is nothing else one begins to see in it
   c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
   c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
   float n = hash(gl_FragCoord.xy + fract(uTime) * 311.0) + hash(gl_FragCoord.xy * 1.3 - fract(uTime * 1.7) * 173.0) - 1.0;
@@ -247,12 +247,15 @@ uniform sampler2D uNow, uThen;
 uniform float uRate;
 float lum(vec3 c) { return dot(c, vec3(0.3, 0.55, 0.15)); }
 void main() {
-  float sum = 0.0;
+  float sum = 0.0, most = 0.0;
   for (int i = 0; i < 64; i++) {
     vec2 uv = (vec2(i & 7, i >> 3) + 0.5) / 8.0;
-    sum += log(0.004 + lum(textureLod(uNow, uv, 4.0).rgb));
+    float l = lum(textureLod(uNow, uv, 4.0).rgb);
+    sum += log(0.004 + l);
+    most = max(most, l);
   }
   float goal = clamp(pow(0.085 / exp(sum / 64.0), 0.62) * 2.2, 0.9, 10.0);
+  goal *= 1.0 + 3.0 * smoothstep(0.012, 0.002, most); // where nothing at all is lit, it goes on opening
   float was = texelFetch(uThen, ivec2(0), 0).r;
   if (isnan(goal)) goal = 1.0;
   frag = vec4(!(was >= 0.01) || isinf(was) ? goal : exp(mix(log(was), log(goal), uRate * (goal < was ? 2.5 : 1.0))), 0, 0, 1);
